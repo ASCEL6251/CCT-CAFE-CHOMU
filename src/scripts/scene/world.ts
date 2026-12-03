@@ -182,6 +182,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     leaf: new Batch(blob, M.leaf),
     trunk: new Batch(cyl, M.trunk),
     flower: new Batch(sphere, M.flower),
+    whiteFlower: new Batch(sphere, new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.6 })),
     food: new Batch(sphere, new THREE.MeshStandardMaterial({ roughness: 0.55 })), // pastries, food, garnish (colour per instance)
     stone: new Batch(box, M.stone),
     picket: new Batch(box, surface(opts.assets.textures.white_planks_clean, 0.3, 1)), // per-instance colour
@@ -387,12 +388,22 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     glows.add(x, 0.1, z, 0xffb060, 2.0, false);
   };
 
-  const lampPost = (x: number, z: number, h = 3.4, col = 0xffe0a8) => {
-    const m = A.models.street_lamp_02;
-    const sc = (h + 0.6) / m.size.y;
-    MB.lamp.add(x, 0, z, x > 0 ? Math.PI : 0, sc);
-    const c = m.box.getCenter(new THREE.Vector3());
-    glows.add(x + (x > 0 ? -c.x : c.x) * sc, m.box.max.y * sc - 0.25, z + c.z * sc, col, 2.0, false);
+  /** small garden lamp post: slim iron pole with a lantern head, about knee-to-shoulder height */
+  const lampPost = (x: number, z: number, _h = 1.2, col = 0xffd9a0) => {
+    B.dark.add(x, 0.05, z, 0.16, 0.1, 0.16);                          // base plate
+    B.metalCyl.add(x, 0.6, z, 0.05, 1.1, 0.05, 0, 0x222222);          // pole
+    MB.lantern.add(x, 1.12, z, 0, 0.55);                              // lantern head
+    glows.add(x, 1.12 + sz(A.models.wooden_lantern_01).y * 0.55 * 0.45, z, col, 0.9, false);
+    glows.add(x, 0.08, z, col, 1.3, false);                           // pool of light on the ground
+  };
+  /** white-flowering shrub (jasmine / mogra feel) */
+  const whiteFlowers = (x: number, z: number, s = 1) => {
+    MB.bush.add(x, 0, z, rand() * 6, (1.0 * s) / sz(A.trees.bush_b).y);
+    const n = opts.low ? 10 : 22;
+    for (let i = 0; i < n; i++) {
+      const a = rand() * Math.PI * 2, r = rand() * 0.45 * s;
+      B.whiteFlower.add(x + Math.cos(a) * r, (0.35 + rand() * 0.6) * s, z + Math.sin(a) * r, 0.07, 0.06, 0.07);
+    }
   };
 
   const floodLight = (x: number, y: number, z: number) => {
@@ -658,7 +669,8 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
       LB.woodWarm.add((ax + bx) / 2, UP + 0.04, (az + bz) / 2, 0.08, 0.06, len, ang);
     };
     const ex0 = x0 - 0.15, ex1 = x1 + 0.15, ez0 = z0 - 0.15, ez1 = z1 + 0.15;
-    railRun(ex1, ez0, ex1, ez1);                                          // front
+    railRun(ex1, ez0, ex1, 4.85);                                         // front (split: bridge opening)
+    railRun(ex1, 6.35, ex1, ez1);
     railRun(ex0, ez0, ex1, ez0);                                          // street-far side
     railRun(ex0, ez1, ex1, ez1, (x) => x < x0 + 1.4);                    // stair side, opening at the top of the stairs
     // round timber columns with capitals
@@ -746,12 +758,177 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
 
     // signage + planting
     const signM = new THREE.MeshBasicMaterial({ map: T.signTexture('Library & Reading Room'), transparent: true, depthWrite: false, toneMapped: false, color: 0xcfc6b8 });
-    const sign = mesh(plane, signM, x1 + 0.3, G + 0.42, LZ, 4.6, 0.86, 1, Math.PI / 2);
+    // kept clear of the white bridge, which leaves the terrace at z 4.85..6.35
+    const sign = mesh(plane, signM, x1 + 0.34, G + 0.42, LZ - 1.05, 3.7, 0.7, 1, Math.PI / 2);
     void sign;
     for (let i = 0; i < 5; i++) MB.bush.add(x1 + 0.8 + rand() * 0.4, 0, z0 + 0.4 + i * 1.3, rand() * 6, 0.32);
 
     Object.values(LB).forEach((b) => b.build(root));
     [libBench, oilLamp, clock, cabinet].forEach((b) => b.build(root));
+  }
+
+  // ======================================================================
+  // Rooftop lounge on the billing counter + curved timber bridge from the library terrace
+  // ======================================================================
+  {
+    const X = opts.assets.textures;
+    const DECK = 3.1 + 0.28 + 0.3;                       // same level as the library terrace
+    const RX = 7.6, RZ = 2.5, RW = 3.6, RD = 9.0;        // container footprint (+ a small overhang)
+    const rx0 = RX - RW / 2, rx1 = RX + RW / 2, rz0 = RZ - RD / 2, rz1 = RZ + RD / 2;
+    const woodDark = surface(X.old_wood_floor, 1, 1, { color: 0x5e4130, roughness: 0.8 });
+    const woodWarm = surface(X.old_wood_floor, 1, 1, { color: 0x8a6244, roughness: 0.75 });
+    const terracotta = surface(X.terracotta_floor_tiles, 1.5, 3.5);
+    const clay = surface(X.clay_roof_tiles, 5, 2.2, { side: THREE.DoubleSide, roughness: 0.85 });
+    const iron = new THREE.MeshStandardMaterial({ color: 0x1c1a18, metalness: 0.6, roughness: 0.45 });
+    const RB2 = {
+      dark: new Batch(box, woodDark),
+      warm: new Batch(box, woodWarm),
+      bal: new Batch(new THREE.CylinderGeometry(0.5, 0.42, 1, 8), woodWarm),
+      col: new Batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 12), woodWarm),
+      iron: new Batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 8), iron),
+      books: new Batch(box, new THREE.MeshStandardMaterial({ roughness: 0.75 })),
+    };
+
+    // deck slab sitting on the container roof, carved fascia, terracotta floor
+    RB2.dark.add(RX, (3.25 + DECK) / 2, RZ, RW, DECK - 3.25, RD);
+    for (let z = rz0; z <= rz1; z += 0.28) RB2.warm.add(rx0 - 0.03, 3.45, z, 0.06, 0.1, 0.14);
+    const fl = mesh(plane, terracotta, RX, DECK + 0.005, RZ, RW - 0.05, RD - 0.05);
+    fl.rotation.x = -Math.PI / 2;
+
+    // turned-wood railing all round, with the bridge opening on the walkway side
+    const rail = (ax: number, az: number, bx: number, bz: number) => {
+      const len = Math.hypot(bx - ax, bz - az), n = Math.round(len / 0.16);
+      for (let i = 0; i <= n; i++) RB2.bal.add(ax + ((bx - ax) * i) / n, DECK + 0.42, az + ((bz - az) * i) / n, 0.07, 0.78, 0.07);
+      const ang = Math.atan2(bx - ax, bz - az);
+      RB2.warm.add((ax + bx) / 2, DECK + 0.86, (az + bz) / 2, 0.1, 0.08, len + 0.1, ang);
+    };
+    const BZ0 = 2.6, BZ1 = 4.2;                          // where the bridge lands on the west edge
+    rail(rx0, rz0, rx0, BZ0); rail(rx0, BZ1, rx0, rz1);
+    const SX = RX - 0.6;                                 // stair centre line (x)
+    rail(rx1, rz0, rx1, rz1); rail(rx0, rz1, rx1, rz1);
+    rail(rx0, rz0, SX - 0.62, rz0); rail(SX + 0.62, rz0, rx1, rz0);   // opening at the head of the stair
+
+    // posts + clay-tile hip roof with rafter tails
+    for (const [px, pz] of [[rx0 + 0.1, rz0 + 0.1], [rx1 - 0.1, rz0 + 0.1], [rx0 + 0.1, rz1 - 0.1], [rx1 - 0.1, rz1 - 0.1], [rx0 + 0.1, 1.2], [rx1 - 0.1, RZ], [rx0 + 0.1, 5.6]]) {
+      RB2.col.add(px, DECK + 1.25, pz, 0.2, 2.5, 0.2);
+      RB2.dark.add(px, DECK + 2.55, pz, 0.34, 0.12, 0.34);
+    }
+    for (const x of [rx0 + 0.1, rx1 - 0.1]) RB2.dark.add(x, DECK + 2.66, RZ, 0.22, 0.16, RD);
+    for (const z of [rz0 + 0.1, rz1 - 0.1]) RB2.dark.add(RX, DECK + 2.66, z, RW, 0.16, 0.22);
+    const rB = DECK + 2.75, rH = 1.35, hx = RW / 2 + 0.7, hz = RD / 2 + 0.7;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(1, rH, 4, 1, true), clay);
+    roof.rotation.y = Math.PI / 4;
+    const rg = new THREE.Group();
+    rg.position.set(RX, rB + rH / 2, RZ);
+    rg.scale.set(hx / 0.7071, 1, hz / 0.7071);
+    rg.add(roof);
+    root.add(rg);
+    const sof = mesh(plane, woodDark, RX, rB + 0.01, RZ, hx * 2, hz * 2);
+    sof.rotation.x = Math.PI / 2;
+    for (let z = RZ - hz + 0.3; z < RZ + hz; z += 0.45) { RB2.warm.add(RX + hx - 0.4, rB - 0.1, z, 0.8, 0.07, 0.07); RB2.warm.add(RX - hx + 0.4, rB - 0.1, z, 0.8, 0.07, 0.07); }
+    for (const z of [RZ - hz, RZ + hz]) RB2.dark.add(RX, rB - 0.04, z, hx * 2, 0.14, 0.08);
+    for (const x of [RX - hx, RX + hx]) RB2.dark.add(x, rB - 0.04, RZ, 0.08, 0.14, hz * 2);
+
+    // seating: two long tables with benches, books and oil lamps (same language as the library)
+    const benchB = new ModelBatch(A.models.painted_wooden_bench);
+    const lampB = new ModelBatch(A.models.vintage_oil_lamp);
+    const leather = [0x5a1f1b, 0x7a2b22, 0x2f4a33, 0x1f3550, 0x6b4a1e];
+    for (const tz of [rz0 + 1.3, rz1 - 1.3]) {
+      rectTable(RX + 0.2, DECK, tz, 1.5, 0.75, Math.PI / 2);
+      placeSeat(benchB, A.models.painted_wooden_bench, RX + 0.2 - 0.72, DECK, tz, Math.PI / 2, 1, 2, ['chai', 'talk', 'eat'], 0.55);
+      placeSeat(benchB, A.models.painted_wooden_bench, RX + 0.2 + 0.72, DECK, tz, -Math.PI / 2, 1, 2, ['chai', 'read', 'talk'], 0.55);
+      lampB.add(RX + 0.2, DECK + TABLE_H, tz + 0.45, 0, 1);
+      glows.add(RX + 0.2, DECK + TABLE_H + 0.32, tz + 0.45, 0xffb45a, 1.0, false);
+      let h = DECK + TABLE_H;
+      for (let k = 0; k < 2; k++) { const th = 0.035; RB2.books.add(RX + 0.15, h + th / 2, tz - 0.35, 0.15, th, 0.2, rand() * 0.4, leather[Math.floor(rand() * leather.length)]); h += th; }
+    }
+    hangingLamp(RX, DECK + 2.45, RZ - 2, 0xffcf8a);
+    hangingLamp(RX, DECK + 2.45, RZ + 2, 0xffcf8a);
+    pointLight(RX, DECK + 2.2, RZ, 0xffcf8f, 8, 9);
+
+    // ---------- curved timber bridge: library terrace -> counter roof, arching over the walk ----------
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-5.3, DECK, 5.6),
+      new THREE.Vector3(-2.0, DECK + 0.55, 6.3),
+      new THREE.Vector3(2.2, DECK + 0.55, 5.3),
+      new THREE.Vector3(rx0 + 0.02, DECK, (BZ0 + BZ1) / 2),
+    ], false, 'centripetal');
+    const N = 44, HW = 0.75;                              // segments, half width
+    // painted white so it reads as one clean, light span against the dark timber buildings
+    const whitePaint = surface(X.white_planks_clean, 0.3, 0.12, { color: 0xf4f1ea, roughness: 0.6 });
+    const whiteIron = new THREE.MeshStandardMaterial({ color: 0xf0ede6, metalness: 0.2, roughness: 0.45 });
+    const bridgeBal = new Batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 8), whiteIron);
+    const bridgePost = new Batch(box, whitePaint);
+    const up = new THREE.Vector3(0, 1, 0);
+    const pts = curve.getSpacedPoints(N);
+    const segMats: THREE.Matrix4[] = [], railMats: THREE.Matrix4[] = [], beamMats: THREE.Matrix4[] = [];
+    const dummy = new THREE.Object3D();
+    const along = (a: THREE.Vector3, b: THREE.Vector3, w: number, h: number, out: THREE.Matrix4[], extra = 0.02) => {
+      dummy.position.copy(a).add(b).multiplyScalar(0.5);
+      dummy.lookAt(b);
+      dummy.scale.set(w, h, a.distanceTo(b) + extra);
+      dummy.updateMatrix();
+      out.push(dummy.matrix.clone());
+    };
+    for (let i = 0; i < N; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const t = b.clone().sub(a).normalize();
+      const side = new THREE.Vector3().crossVectors(t, up).normalize();
+      along(a, b, HW * 2, 0.07, segMats);                                   // deck boards
+      for (const sd of [-1, 1]) {
+        const off = side.clone().multiplyScalar(sd * (HW - 0.04));
+        along(a.clone().add(off).setY(a.y + 0.98), b.clone().add(off).setY(b.y + 0.98), 0.07, 0.06, railMats); // handrail
+        along(a.clone().add(off).setY(a.y - 0.16), b.clone().add(off).setY(b.y - 0.16), 0.1, 0.24, beamMats);  // edge beam
+        // wrought-iron balusters, a post + lantern every few segments
+        const mid = a.clone().add(b).multiplyScalar(0.5).add(off);
+        bridgeBal.add(mid.x, mid.y + 0.5, mid.z, 0.025, 0.95, 0.025);
+        if (i % 6 === 0) {
+          bridgePost.add(mid.x, mid.y + 0.55, mid.z, 0.1, 1.1, 0.1);
+          if (i % 12 === 0) glows.add(mid.x, mid.y + 1.15, mid.z, 0xffcf8a, 0.6, false);
+        }
+      }
+    }
+    const inst = (mats: THREE.Matrix4[], mat: THREE.Material) => {
+      const m = new THREE.InstancedMesh(box, mat, mats.length);
+      mats.forEach((mx, k) => m.setMatrixAt(k, mx));
+      m.castShadow = true; m.receiveShadow = true;
+      root.add(m);
+    };
+    inst(segMats, whitePaint);
+    inst(railMats, whitePaint);
+    inst(beamMats, whitePaint);
+    bridgeBal.build(root);
+    bridgePost.build(root);
+    // timber stair with railings, from the roof lounge down toward the garden walk
+    {
+      const steps = 14, run = 0.3, rise = DECK / steps;
+      const span = (steps - 1) * run;
+      for (let k = 1; k <= steps; k++) {
+        const z = rz0 - (steps - k + 0.5) * run;
+        RB2.warm.add(SX, k * rise - 0.04, z, 1.1, 0.07, run + 0.02);
+      }
+      const ang = Math.atan2(DECK - rise, span);           // rises toward +z (the roof)
+      const midZ = rz0 - run / 2 - span / 2, midY = (rise + DECK) / 2;
+      const sLen = Math.hypot(span, DECK - rise) + 0.5;
+      for (const dx of [-0.58, 0.58]) {
+        const st = mesh(box, woodDark, SX + dx, midY - 0.14, midZ, 0.07, 0.28, sLen);
+        st.rotation.x = -ang;
+        const hr = mesh(box, woodWarm, SX + dx, midY + 0.86, midZ, 0.08, 0.07, sLen - 0.3);
+        hr.rotation.x = -ang;
+        RB2.dark.add(SX + dx, 0.55, rz0 - steps * run - 0.1, 0.1, 1.1, 0.1);     // newel at the foot
+        RB2.dark.add(SX + dx, DECK + 0.55, rz0 - 0.05, 0.1, 1.1, 0.1);           // newel at the head
+        for (let k = 2; k <= steps; k += 2) {
+          const z = rz0 - (steps - k + 0.5) * run;
+          RB2.bal.add(SX + dx, k * rise + 0.43, z, 0.045, 0.86, 0.045);
+        }
+      }
+      glows.add(SX - 0.58, 1.2, rz0 - steps * run - 0.1, 0xffcf8a, 0.6, false);
+      glows.add(SX + 0.58, 1.2, rz0 - steps * run - 0.1, 0xffcf8a, 0.6, false);
+    }
+
+    Object.values(RB2).forEach((b) => b.build(root));
+    benchB.build(root);
+    lampB.build(root);
   }
 
   // Glass-front open kitchen container (right)
@@ -794,7 +971,6 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     B.dark.add(cx - 2.62, 0.15, cz + 3.4, 0.5, 0.3, 0.3);
   }
   // plaza dressing
-  lampPost(3.4, -0.5, 5.6);
   for (let i = 0; i < 7; i++) MB.bush.add(-3 + rand() * 0.6, Math.max(0, (0.5 + rand() * 0.4) - 0.5), 2 - i * 0.6, rand() * 6, 0.35);
   for (let i = 0; i < 7; i++) MB.bush.add(3 + rand() * 0.6, Math.max(0, (0.5 + rand() * 0.4) - 0.5), 1 - i * 0.6, rand() * 6, 0.35);
 
@@ -824,11 +1000,21 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     B.white.add(1.62 + rand() * 0.04, 0.04, z, 0.14, 0.08, 0.18, rand());
   }
   // string lights along the walk
-  for (let z = 4; z > -40; z -= 8) {
-    if ((z > -10 && z < 0) || z < -24) lampPost(-2.6, z, 3.6); // none in front of the library or the hall
-    if (z - 4 > -8 || z - 4 < -27) lampPost(2.6, z - 4, 3.6);
-    stringLights(new THREE.Vector3(-2.6, 3.5, z), new THREE.Vector3(2.6, 3.5, z - 4), 0.5, 12);
-    stringLights(new THREE.Vector3(2.6, 3.5, z - 4), new THREE.Vector3(-2.6, 3.5, z - 8), 0.5, 12);
+  // small lamp posts on both sides, white-flowering shrubs between them
+  for (let z = 2; z > -41; z -= 4) { // starts past the bridge trestles
+    const skipL = z < -7.5 && z > -21; // kitchen pass + dining hall entrance stay open
+    const skipR = (z < -10.5 && z > -14.5) || (z < -21.5 && z > -25.5); // gazebo paths
+    if (!skipL) lampPost(-2.35, z);
+    if (!skipR) lampPost(2.35, z - 2);
+    if (!skipL && z < 0) whiteFlowers(-2.7, z - 1.4, 0.9 + rand() * 0.3);
+    if (!skipR && z < 0) whiteFlowers(2.7, z - 3.2, 0.9 + rand() * 0.3);
+  }
+  // the plaza entrance: flower beds and lamps framing the start of the walk
+  for (const sx of [-1, 1]) {
+    whiteFlowers(sx * 2.6, 3.0, 1.2);
+    whiteFlowers(sx * 3.4, 9.5, 1.1);
+    whiteFlowers(sx * 2.2, 12.5, 1.0);
+    lampPost(sx * 2.0, 11.0);
   }
   pointLight(-2.6, 2.6, -8, 0x3dff7a, 10, 9);
   pointLight(2.8, 2.6, -24, 0x3dff7a, 10, 9);

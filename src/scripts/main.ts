@@ -208,7 +208,7 @@ function webglOK() {
 let journeyApi: { chapterScroll(i: number): number; setMode(m: Mode, instant?: boolean): Promise<void> } | null = null;
 const stage = $('#stage');
 const SEGS = Number(getComputedStyle($('#journey')).getPropertyValue('--segs')) || 14;
-const fallbackBg: Record<number, string> = { 0: 'entrance', 1: 'v-arrival', 2: 'v-container-kiosk', 3: 'v-arrival', 13: 'garden-walk', 14: 'v-container-kiosk', 15: 'v-gazebo-sofa', 16: 'v-chalk-dining', 17: 'entrance', 18: 'lawn-pavilion', 19: 'bullock-cart', 20: 'lawn-pavilion', 21: 'lawn-wide', 22: 'v-tent-deck', 24: 'lawn-pavilion' };
+const fallbackBg: Record<number, string> = { 0: 'entrance', 1: 'v-arrival', 2: 'v-container-kiosk', 3: 'v-arrival', 16: 'garden-walk', 17: 'v-container-kiosk', 18: 'v-gazebo-sofa', 19: 'v-chalk-dining', 20: 'entrance', 21: 'lawn-pavilion', 22: 'bullock-cart', 23: 'lawn-pavilion', 24: 'lawn-wide', 25: 'v-tent-deck', 27: 'lawn-pavilion' };
 
 async function boot() {
   await Promise.race([

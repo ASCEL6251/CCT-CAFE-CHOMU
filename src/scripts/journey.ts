@@ -19,7 +19,7 @@ const KEYS: [THREE.Vector3, THREE.Vector3][] = [
   [V(-3.4, 1.9, 14.5), V(4.2, 2.5, 0.5)], // hero: low three-quarter view, kitchen + walk fill the right of frame
   [V(0, 1.75, 13), V(0, 1.8, 0)], // arrival
   [V(-0.6, 1.75, 5.5), V(6.5, 1.7, 2.2)], // kitchen (look right)
-  [V(2.4, 3.0, 5.4), V(-8.4, 4.0, 3.8)], // vintage library (look left, both floors + roof in frame)
+  [V(1.2, 2.4, -0.4), V(-7.6, 3.1, 0.6)], // vintage library (look left, both floors + roof in frame)
   [V(-3.0, 1.7, 4.75), V(-9.5, 1.6, 4.75)], // at the open glass doors
   [V(-6.5, 1.65, 5.7), V(-11.2, 1.45, 3.0)], // inside, along the glass-front bookcases
   [V(-4.1, 1.7, 5.6), V(-3.0, 1.8, 9.5)], // back out through the doors, turning to the stairs
@@ -27,8 +27,11 @@ const KEYS: [THREE.Vector3, THREE.Vector3][] = [
   [V(-10.0, 5.3, 8.05), V(-11.0, 5.1, 6.0)], // top of the stair, on the landing
   [V(-10.6, 5.25, 6.3), V(-7.6, 4.3, 3.9)], // terrace: tables, benches, oil lamps (close view)
   [V(-8.6, 4.85, 3.7), V(-2.0, 4.1, 1.6)], // seated at a bench, looking out over the plaza (between the columns)
-  [V(-4.6, 5.0, 3.4), V(1.0, 2.6, -4.0)], // lean out over the front railing
-  [V(-2.4, 2.4, 1.2), V(0, 1.6, -10)], // drift down to the garden walk
+  [V(-6.1, 5.3, 5.6), V(4.0, 5.0, 4.2)], // step onto the white bridge
+  [V(0.2, 5.85, 5.9), V(6.5, 5.1, 3.0)], // crossing over the walk (mid-span)
+  [V(6.3, 5.3, 3.4), V(8.0, 4.3, -0.9)], // counter-roof lounge: tables, benches, lamps
+  [V(7.0, 5.3, -1.6), V(7.0, 1.6, -7.5)], // head of the new stair, looking down
+  [V(7.0, 1.75, -6.9), V(4.2, 1.4, -12.5)], // foot of the stair, turning to the garden walk
   [V(0, 1.75, -4), V(0, 1.7, -22)], // garden walk
   [V(-1.0, 2.2, -6.2), V(-9.0, 1.3, -10.3)], // the CCT kitchen beside the dining hall (look left)
   [V(0.6, 1.75, -10.5), V(7.2, 1.0, -14)], // gazebos (look right)
