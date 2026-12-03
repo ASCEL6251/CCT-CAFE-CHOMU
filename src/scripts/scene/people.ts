@@ -141,10 +141,11 @@ export async function createPeople(parent: THREE.Object3D, specs: PersonSpec[], 
   const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
   const X = V(1, 0, 0), Y = V(0, 1, 0);
   const mix = (a: THREE.Vector3, b: THREE.Vector3, k: number) => a.clone().lerp(b, k);
+  const cullSphere = new THREE.Sphere(new THREE.Vector3(), 1.4);
 
   return {
     count: rigs.length,
-    update(time: number, dt: number, cam: THREE.Vector3) {
+    update(time: number, dt: number, cam: THREE.Vector3, frustum?: THREE.Frustum) {
       for (const r of rigs) {
         const sp = r.spec;
         // ---- walkers move along their route ----
@@ -168,6 +169,12 @@ export async function createPeople(parent: THREE.Object3D, specs: PersonSpec[], 
           }
         }
         if (r.root.position.distanceToSquared(cam) > 55 * 55 && !moving) continue; // far away: keep last pose
+        // off-screen: skip the pose solve (nobody can see it); the pose catches up as soon as they're in view
+        if (frustum) {
+          cullSphere.center.copy(r.root.position);
+          cullSphere.center.y += 0.9;
+          if (!frustum.intersectsSphere(cullSphere)) continue;
+        }
 
         // ---- reset to bind pose, place root ----
         r.bind.forEach((q, b) => b.quaternion.copy(q));

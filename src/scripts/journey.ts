@@ -60,9 +60,14 @@ export async function startJourney(opts: {
 }) {
   const coarse = matchMedia('(pointer: coarse)').matches;
   const low = coarse || (navigator.hardwareConcurrency ?? 8) <= 4;
-  const pr = Math.min(window.devicePixelRatio || 1, low ? 1.25 : 2);
+  // pixel budget: the scene is soft (fog, bloom, grain), so retina-level 2x is wasted GPU time.
+  // maxPr is the ceiling; the adaptive loop below lowers the live ratio when frames run long.
+  const maxPr = Math.min(window.devicePixelRatio || 1, low ? 1 : 1.5);
+  const minPr = Math.min(maxPr, low ? 0.6 : 0.75);
+  let pr = maxPr;
 
-  const renderer = new THREE.WebGLRenderer({ canvas: opts.canvas, antialias: !low, powerPreference: 'high-performance' });
+  // the composer renders into its own target, so the canvas itself needs no MSAA, depth or stencil
+  const renderer = new THREE.WebGLRenderer({ canvas: opts.canvas, antialias: false, stencil: false, depth: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(pr);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -79,7 +84,7 @@ export async function startJourney(opts: {
   const world = buildWorld(scene, { pixelRatio: pr, low, assets });
 
   // post-processing: half-res bloom makes every bulb, sign and fairy light glow like the real place
-  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: low ? 0 : 4 });
+  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: low ? 0 : 2 });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), low ? 0.55 : 0.65, 0.45, 0.92);
@@ -87,6 +92,9 @@ export async function startJourney(opts: {
   composer.addPass(new OutputPass());
   renderer.shadowMap.enabled = !low;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // the sun follows the camera, so re-render its shadow map only when the view actually moved
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
 
   // ---------- day / night ----------
   const fog = scene.fog as THREE.FogExp2;
@@ -122,8 +130,18 @@ export async function startJourney(opts: {
   applyDay();
   renderer.compile(scene, camera);
   // characters stream in after the scene is visible, so they never delay the first frame
+  // they are built off-scene and their shaders compiled in the background, then added in one go,
+  // so their arrival never freezes a frame mid-scroll
   let people: Awaited<ReturnType<typeof createPeople>> | null = null;
-  createPeople(scene, world.crowdSpecs, { low }).then((p) => (people = p)).catch((e) => console.warn('people failed to load', e));
+  const crowdGroup = new THREE.Group();
+  createPeople(crowdGroup, world.crowdSpecs, { low })
+    .then(async (p) => {
+      try { await renderer.compileAsync(crowdGroup, camera, scene); } catch {}
+      scene.add(crowdGroup);
+      people = p;
+      renderer.shadowMap.needsUpdate = true;
+    })
+    .catch((e) => console.warn('people failed to load', e));
 
   const posCurve = new THREE.CatmullRomCurve3(KEYS.map((k) => k[0]), false, 'centripetal');
   const tgtCurve = new THREE.CatmullRomCurve3(KEYS.map((k) => k[1]), false, 'centripetal');
@@ -132,7 +150,10 @@ export async function startJourney(opts: {
   // ---------- resize ----------
   const resize = () => {
     const w = opts.canvas.clientWidth, h = opts.canvas.clientHeight;
+    renderer.setPixelRatio(pr);
+    world.setPixelRatio(pr);
     renderer.setSize(w, h, false);
+    composer?.setPixelRatio(pr);
     composer?.setSize(w, h);
     bloom?.resolution.set(w / 2, h / 2);
     camera.aspect = w / h;
@@ -141,11 +162,35 @@ export async function startJourney(opts: {
     camera.updateProjectionMatrix();
   };
   resize();
-  new ResizeObserver(resize).observe(opts.canvas);
+  let resizeRaf = 0;
+  new ResizeObserver(() => {
+    cancelAnimationFrame(resizeRaf);
+    resizeRaf = requestAnimationFrame(resize);
+  }).observe(opts.canvas);
+
+  // ---------- adaptive resolution ----------
+  // Average the frame time; if the GPU can't keep up, drop the render scale a notch,
+  // and creep back up once there's headroom. Steps are coarse and rate-limited so the
+  // canvas never visibly "breathes".
+  let ftAvg = 16.7, sinceChange = 0;
+  const adapt = (ms: number) => {
+    ftAvg += (Math.min(ms, 100) - ftAvg) * 0.05;
+    if (++sinceChange < 45) return;
+    let next = pr;
+    if (ftAvg > 24 && pr > minPr) next = Math.max(minPr, pr - 0.15);
+    else if (ftAvg < 15 && pr < maxPr && sinceChange > 240) next = Math.min(maxPr, pr + 0.1);
+    if (next !== pr) {
+      pr = Math.round(next * 100) / 100;
+      sinceChange = 0;
+      resize();
+    }
+  };
 
   // ---------- scroll -> progress ----------
   let target = 0;
   let current = 0;
+  let vel = 0;
+  const SMOOTH_TIME = 0.32; // seconds the camera takes to settle behind the scroll
   ScrollTrigger.create({
     trigger: opts.journey,
     start: 'top top',
@@ -200,20 +245,38 @@ export async function startJourney(opts: {
   const pos = new THREE.Vector3(), tgt = new THREE.Vector3();
   let first = true;
 
+  const frustum = new THREE.Frustum();
+  const projView = new THREE.Matrix4();
+  const lastCamPos = new THREE.Vector3(Infinity, 0, 0);
+  const lastCamTgt = new THREE.Vector3();
+  let shadowTick = 0;
+
   const frame = () => {
-    const dt = Math.min(clock.getDelta(), 0.05);
+    const rawDt = clock.getDelta();
+    const dt = Math.min(rawDt, 0.05);
     const time = clock.elapsedTime;
     if (!visible && !first) return;
+    if (!first) adapt(rawDt * 1000);
 
-    // smooth follow of scroll
-    const k = opts.reducedMotion ? 1 : 1 - Math.exp(-dt * 5);
-    current += (target - current) * k;
+    // smooth follow of scroll: a critically damped spring, so the camera eases in AND out
+    // of motion with continuous velocity (no sudden starts/stops between wheel ticks)
+    if (opts.reducedMotion) current = target;
+    else {
+      const omega = 2 / SMOOTH_TIME;
+      const x = omega * dt;
+      const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+      const change = current - target;
+      const temp = (vel + omega * change) * dt;
+      vel = (vel - omega * temp) * exp;
+      current = target + (change + temp) * exp;
+      if (Math.abs(target - current) < 1e-6 && Math.abs(vel) < 1e-6) { current = target; vel = 0; }
+    }
     const u = dwell(THREE.MathUtils.clamp(current, 0, 1));
     posCurve.getPoint(u, pos);
     tgtCurve.getPoint(u, tgt);
 
     // gentle walking bob proportional to speed (only at eye level)
-    const speed = Math.abs(target - current) * 60;
+    const speed = Math.abs(vel) * 12; // same scale as the old (target - current) * 60 at 5/s follow
     if (pos.y < 6) pos.y += Math.sin(time * 7) * Math.min(speed, 1) * 0.035;
 
     // intro fly-in
@@ -234,8 +297,23 @@ export async function startJourney(opts: {
       opts.onChapter(ci);
     }
 
+    // shadows: only re-render when the camera moved (sun follows it) or a few times a second for walkers
+    if (world.sun.castShadow) {
+      shadowTick++;
+      if (lastCamPos.distanceToSquared(pos) > 1e-4 || lastCamTgt.distanceToSquared(tgt) > 1e-4 || shadowTick >= 6) {
+        renderer.shadowMap.needsUpdate = true;
+        lastCamPos.copy(pos);
+        lastCamTgt.copy(tgt);
+        shadowTick = 0;
+      }
+    }
+
+    camera.updateMatrixWorld();
+    projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(projView);
+
     world.update(time);
-    people?.update(time, dt, camera.position);
+    people?.update(time, dt, camera.position, frustum);
     world.updateSkyLife(time, dt, camera.position);
     composer.render(dt);
 
@@ -263,7 +341,9 @@ export async function startJourney(opts: {
       opts.onReady();
     }
   };
-  renderer.setAnimationLoop(frame);
+  // render on the same ticker as Lenis + ScrollTrigger: scroll is read and drawn in one frame,
+  // instead of two independent rAF loops racing each other (the source of the stepped feel)
+  gsap.ticker.add(frame);
 
   return {
     /** scroll position (px) for chapter i, so UI can jump to it */
@@ -278,6 +358,7 @@ export async function startJourney(opts: {
     async setMode(mode: 'day' | 'night', instant = false) {
       const target = mode === 'day' ? 1 : 0;
       setShadows(mode === 'day');
+      renderer.shadowMap.needsUpdate = true;
       renderer.compile(scene, camera); // pre-build shader variants so the fade never stutters
       if (instant || opts.reducedMotion) {
         day.t = target;

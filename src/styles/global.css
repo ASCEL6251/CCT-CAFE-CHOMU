@@ -170,7 +170,9 @@ p { margin: 0; }
 .stage.no-webgl canvas { display: none; }
 .stage-shade { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 45%, rgba(3, 4, 8, 0.55) 100%), linear-gradient(to bottom, rgba(3, 4, 8, 0.45), transparent 22%, transparent 70%, rgba(3, 4, 8, 0.6)); transition: opacity 0.8s; }
 [data-theme='day'] .stage-shade { opacity: 0.35; }
-.stage::after { content: ''; position: absolute; inset: -50%; pointer-events: none; opacity: 0.06; mix-blend-mode: overlay;
+/* film grain: a plain (non-blended) layer on its own compositor layer, so it doesn't force the
+   browser to re-blend a 4x-viewport surface against the live WebGL canvas every frame */
+.stage::after { content: ''; position: absolute; inset: -10%; pointer-events: none; opacity: 0.035; will-change: transform; contain: strict;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   animation: grain 1.2s steps(6) infinite; }
 @keyframes grain { 0% { transform: translate(0, 0); } 33% { transform: translate(-4%, 3%); } 66% { transform: translate(3%, -2%); } 100% { transform: translate(-2%, 4%); } }
