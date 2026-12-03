@@ -8,7 +8,8 @@
 import * as THREE from 'three';
 import * as T from './textures';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { ModelBatch, surface } from './assets';
+import { ModelBatch, surface, seatGeom } from './assets';
+import { Crowd, type Act } from './crowd';
 import type { loadAssets } from './assets';
 
 type Assets = Awaited<ReturnType<typeof loadAssets>>;
@@ -141,6 +142,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     pot: L({ color: 0x9fd8c2 }),
     blueBin: L({ color: 0x2f6fd6 }),
     cooler: L({ color: 0xf2f2f2 }),
+    tableWood: L({ color: 0x6b4a32 }),
   };
   {
     const X = opts.assets.textures;
@@ -153,10 +155,11 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     m.slatWall = surface(X.corrugated_iron_02, 4, 1, { color: 0xb5bac2, metalness: 0.4, roughness: 0.7 });
     m.darkSlat = surface(X.corrugated_iron_02, 6, 1, { color: 0x3a4250, metalness: 0.3 });
     m.white = surface(X.white_planks_clean, 1, 1);
+    m.tableWood = surface(X.old_wood_floor, 1, 1, { color: 0x8a6244, roughness: 0.55 });
     m.ground = surface(X.sparse_grass, 40, 50, { color: 0x8a8a70 });
   }
   (M.chalk as THREE.MeshLambertMaterial).emissiveMap = (M.chalk as THREE.MeshLambertMaterial).map;
-  (M.chalk as THREE.MeshLambertMaterial).emissiveIntensity = 0.42;
+  (M.chalk as THREE.MeshLambertMaterial).emissiveIntensity = 0.26;
 
   const box = new THREE.BoxGeometry(1, 1, 1);
   const cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 10);
@@ -179,8 +182,12 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     leaf: new Batch(blob, M.leaf),
     trunk: new Batch(cyl, M.trunk),
     flower: new Batch(sphere, M.flower),
+    food: new Batch(sphere, new THREE.MeshStandardMaterial({ roughness: 0.55 })), // pastries, food, garnish (colour per instance)
     stone: new Batch(box, M.stone),
     picket: new Batch(box, surface(opts.assets.textures.white_planks_clean, 0.3, 1)), // per-instance colour
+    tableTop: new Batch(box, M.tableWood),
+    tableRound: new Batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 40), M.tableWood),
+    tableLeg: new Batch(new THREE.CylinderGeometry(0.5, 0.38, 1, 10), M.tableWood),
     pot: new Batch(cyl, M.pot),
     whiteCyl: new Batch(cyl, M.white),
     cooler: new Batch(box, M.cooler),
@@ -306,6 +313,31 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     ceramic: new ModelBatch(A.models.ceramic_pot),
   };
   const sz = (m: { size: THREE.Vector3 }) => m.size;
+  // ambient people: every seat that is used in real life gets someone, most of the time
+  const crowd = new Crowd(11);
+  const occupied = (p = 0.5) => rand() < p;
+  const seatAct = (opts2: Act[]) => opts2[Math.floor(rand() * opts2.length)];
+
+
+  /**
+   * Place a chair/sofa/bench so it faces `yaw`, then seat people exactly on its measured
+   * sitting surface: hips a little behind the seat centre, spaced across its real width.
+   */
+  const placeSeat = (batch: ModelBatch, m: Parameters<typeof seatGeom>[0], x: number, y: number, z: number, yaw: number, sc: number, n: number | undefined, acts: Act[], p = 0.5) => {
+    const g = seatGeom(m);
+    const rot = yaw - g.fy;
+    batch.add(x, y, z, rot, sc);
+    const cr = Math.cos(rot), sr = Math.sin(rot);
+    const cx = x + (g.cx * cr + g.cz * sr) * sc, cz = z + (-g.cx * sr + g.cz * cr) * sc;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw), lx = Math.cos(yaw), lz = -Math.sin(yaw);
+    const usable = Math.max(0, g.width * sc - 0.3);
+    const seats = n ?? Math.max(1, Math.min(3, Math.floor(usable / 0.6)));
+    for (let k = 0; k < seats; k++) {
+      const off = seats === 1 ? 0 : (k / (seats - 1) - 0.5) * (usable - 0.5);
+      const back = g.depth * sc * 0.14;
+      if (occupied(p)) crowd.add({ x: cx - fx * back + lx * off, y: y + g.seatH * sc, z: cz - fz * back + lz * off, yaw, pose: 'sit', act: seatAct(acts), floor: y });
+    }
+  };
 
   const hedgeRow = (x0: number, z0: number, x1: number, z1: number, h = 0.7, _w = 0.7) => {
     const len = Math.hypot(x1 - x0, z1 - z0);
@@ -384,17 +416,36 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
 
   const sofa = (x: number, z: number, ry: number, w = 1.8, frame: 'metal' | 'wood' = 'metal', _seat: 'navy' | 'white' = 'navy', y = 0) => {
     const m = frame === 'wood' ? A.models.painted_wooden_sofa : A.models.sofa_02;
-    const sc = w / Math.max(m.size.x, 0.01);
-    (frame === 'wood' ? MB.sofaWood : MB.sofaNavy).add(x, y, z, ry, Math.min(sc, 1.3));
+    const sc = Math.min(w / Math.max(m.size.x, 0.01), 1.3);
+    // `ry` is the direction the sitter faces; correct for how the model was authored
+    placeSeat(frame === 'wood' ? MB.sofaWood : MB.sofaNavy, m, x, y, z, ry, sc, undefined, frame === 'wood' ? ['chai', 'talk', 'talk'] : ['talk', 'eat', 'chai']);
   };
 
-  const table = (x: number, z: number, w = 1.2, _d = 0.7, _h = 0.75, top: 'wood' | 'white' = 'wood', ry = 0) => {
-    if (top === 'white') MB.roundTable.add(x, 0, z, ry, 1);
-    else MB.table.add(x, 0, z, ry, Math.min(1.25, w / sz(A.models.WoodenTable_02).x));
+  const TABLE_H = 0.76;
+  /** rectangular dining table: worn wood top, four turned legs, apron rails */
+  const rectTable = (x: number, y: number, z: number, len: number, wid: number, ry = 0) => {
+    const c = Math.cos(ry), sn = Math.sin(ry);
+    B.tableTop.add(x, y + TABLE_H - 0.025, z, len, 0.05, wid, ry);
+    for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const ox = lx * (len / 2 - 0.08), oz = lz * (wid / 2 - 0.08);
+      B.tableLeg.add(x + ox * c + oz * sn, y + (TABLE_H - 0.05) / 2, z - ox * sn + oz * c, 0.07, TABLE_H - 0.05, 0.07);
+    }
+    B.tableTop.add(x, y + TABLE_H - 0.1, z, len - 0.2, 0.08, wid - 0.2, ry); // apron
+  };
+  /** round cafe table on a turned pedestal */
+  const roundTable = (x: number, y: number, z: number, d = 0.9) => {
+    B.tableRound.add(x, y + TABLE_H - 0.025, z, d, 0.05, d);
+    B.tableLeg.add(x, y + 0.38, z, 0.1, 0.7, 0.1);
+    B.tableRound.add(x, y + 0.02, z, 0.5, 0.04, 0.5);
+  };
+  const table = (x: number, z: number, w = 1.2, d = 0.7, _h = 0.75, top: 'wood' | 'white' = 'wood', ry = 0) => {
+    if (top === 'white') roundTable(x, 0, z, Math.min(1.0, Math.max(0.7, d)));
+    else rectTable(x, 0, z, w, Math.max(0.7, d), ry);
   };
 
-  const chair = (x: number, z: number, ry: number, plastic = false) => {
-    (plastic ? MB.chairP : MB.chair).add(x, 0, z, ry, 1);
+  const chair = (x: number, z: number, ry: number, plastic = false, y = 0, acts: Act[] = ['eat', 'eat', 'talk', 'chai'], p = 0.5) => {
+    const m = plastic ? A.models.plastic_monobloc_chair_01 : A.models.painted_wooden_chair_02;
+    placeSeat(plastic ? MB.chairP : MB.chair, m, x, y, z, ry, 1, 1, acts, p);
   };
 
   const hangingLamp = (x: number, y: number, z: number, col = 0xffc46b) => {
@@ -426,38 +477,281 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
   // ======================================================================
   // 1. ARRIVAL PLAZA
   // ======================================================================
-  // Tented lookout kiosk (left) — raised wooden deck with purple uplight
+  // Vintage two-storey library (left of the plaza), replacing the old lookout kiosk.
+  //   ground floor: full-height glass doors in timber frames, glass-front bookcases, reading table
+  //   upper floor : terracotta tiles, turned-wood railing, wooden tables + benches, oil lamps,
+  //                 jali screen, grandfather clock, under a clay-tile hip roof with exposed rafters
   {
-    const kx = -7.5, kz = 4.5;
-    B.wood.add(kx, 0.9, kz, 4.4, 1.8, 4.4);
-    B.woodLight.add(kx, 1.85, kz, 4.6, 0.1, 4.6);
-    for (const [px, pz] of [[-2.1, -2.1], [2.1, -2.1], [-2.1, 2.1], [2.1, 2.1]]) B.wood.add(kx + px, 3.1, kz + pz, 0.14, 2.4, 0.14);
-    // railing slats
-    for (let i = 0; i < 22; i++) {
-      const t = -2.1 + (i / 21) * 4.2;
-      B.woodLight.add(kx + t, 2.35, kz + 2.2, 0.12, 0.9, 0.05);
-      B.woodLight.add(kx + 2.2, 2.35, kz + t, 0.05, 0.9, 0.12);
+    const X = opts.assets.textures;
+    const LX = -8.4, LZ = 4.0;          // centre of the footprint
+    const W = 6.0, D = 6.4;             // x width, z depth
+    const x0 = LX - W / 2, x1 = LX + W / 2; // x1 is the glass front, facing the walkway
+    const z0 = LZ - D / 2, z1 = LZ + D / 2;
+    const G = 3.1;                      // ground-floor height
+    const FY = G + 0.28;                // upper floor level
+
+    const woodDark = surface(X.old_wood_floor, 1, 1, { color: 0x5e4130, roughness: 0.8 });
+    const woodWarm = surface(X.old_wood_floor, 1, 1, { color: 0x8a6244, roughness: 0.75 });
+    const panel = surface(X.old_wood_floor, 3, 1.6, { color: 0x6f4f38 });
+    const parquet = surface(X.herringbone_parquet, 3, 3, { color: 0xd8c2a8 });
+    const terracotta = surface(X.terracotta_floor_tiles, 2.5, 2.5);
+    const clay = surface(X.clay_roof_tiles, 7, 2.4, { side: THREE.DoubleSide, roughness: 0.85 });
+    const plaster = new THREE.MeshStandardMaterial({ color: 0xe9dcc4, roughness: 0.95 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0xd8ebf0, metalness: 0.1, roughness: 0.04, transparent: true, opacity: 0.08, envMapIntensity: 0.9, depthWrite: false });
+    const brass = new THREE.MeshStandardMaterial({ color: 0xc39a4a, metalness: 1, roughness: 0.32 });
+    const stoneMat = surface(X.slate_floor, 2, 1, { color: 0xb7ad9c });
+
+    const LB = {
+      woodDark: new Batch(box, woodDark),
+      woodWarm: new Batch(box, woodWarm),
+      glass: new Batch(box, glass),
+      brass: new Batch(box, brass),
+      books: new Batch(box, new THREE.MeshStandardMaterial({ roughness: 0.75 })),
+      cyl: new Batch(new THREE.CylinderGeometry(0.5, 0.5, 1, 12), woodWarm),
+      baluster: new Batch(new THREE.CylinderGeometry(0.5, 0.42, 1, 8), woodWarm),
+    };
+    const quad = (mat: THREE.Material, x: number, y: number, z: number, sx: number, sz: number) => {
+      const m = mesh(plane, mat, x, y, z, sx, sz);
+      m.rotation.x = -Math.PI / 2;
+      return m;
+    };
+
+    // ---------- ground floor ----------
+    mesh(box, stoneMat, LX, 0.15, LZ, W + 0.4, 0.3, D + 0.4);       // stone plinth
+    quad(parquet, LX, 0.31, LZ, W - 0.2, D - 0.2);                   // herringbone floor
+    mesh(box, panel, x0 + 0.1, G / 2 + 0.3, LZ, 0.2, G, D);           // back wall (panelled)
+    mesh(box, panel, LX, G / 2 + 0.3, z0 + 0.1, W, G, 0.2);           // side walls
+    mesh(box, panel, LX, G / 2 + 0.3, z1 - 0.1, W, G, 0.2);
+    mesh(box, plaster, LX, G + 0.22, LZ, W - 0.3, 0.04, D - 0.3);    // ceiling
+
+    // glass front: 4 bays of double doors in heavy timber frames, transom above
+    const bays = 4, bw = (D - 0.4) / bays;
+    const fx = x1 - 0.05;
+    for (let i = 0; i <= bays; i++) LB.woodDark.add(fx, G / 2 + 0.3, z0 + 0.2 + i * bw, 0.16, G, 0.16);
+    for (const y of [0.36, 2.45, G + 0.24]) LB.woodDark.add(fx, y, LZ, 0.18, 0.14, D - 0.2);
+    const OPEN_BAY = 2; // the visitor walks in through this pair of doors
+    for (let i = 0; i < bays; i++) {
+      const zc = z0 + 0.2 + (i + 0.5) * bw;
+      if (i === OPEN_BAY) {
+        // both leaves swung ~75 degrees inward on their hinges, handles still on
+        const leaf = bw * 0.46;
+        for (const s of [-1, 1]) {
+          const hz = zc + s * (bw / 2 - 0.04);               // hinge line at the bay edge
+          const a = 1.3;                                     // opening angle (rad)
+          const cx = fx - Math.sin(a) * leaf / 2, cz = hz - s * Math.cos(a) * leaf / 2;
+          LB.glass.add(cx, 1.4, cz, 0.02, 1.9, leaf, -s * a);
+          for (const ry of [0.5, 2.32]) LB.woodDark.add(cx, ry, cz, 0.045, 0.1, leaf, -s * a); // top + bottom rails of the leaf
+          LB.brass.add(fx - Math.sin(a) * leaf * 0.9, 1.25, hz - s * Math.cos(a) * leaf * 0.9, 0.03, 0.22, 0.03);
+        }
+        LB.glass.add(fx, 2.82, zc, 0.02, 0.6, bw - 0.12);
+        for (const dz of [-bw / 6, bw / 6]) LB.woodDark.add(fx, 2.82, zc + dz, 0.05, 0.6, 0.03);
+        // a jute doormat at the threshold
+        LB.woodWarm.add(fx + 0.45, 0.32, zc, 0.7, 0.02, 1.1, 0, 0xb59a6a);
+        continue;
+      }
+      LB.woodDark.add(fx, 1.4, zc, 0.1, 2.0, 0.06);                    // meeting stiles of the double door
+      for (const s of [-1, 1]) {
+        LB.glass.add(fx, 1.4, zc + s * bw * 0.25, 0.02, 1.9, bw * 0.46);   // door leaves
+        LB.woodDark.add(fx + 0.02, 0.9, zc + s * bw * 0.25, 0.04, 0.07, bw * 0.44); // lock rail
+        LB.brass.add(fx + 0.07, 1.25, zc + s * 0.08, 0.03, 0.22, 0.03);     // pull handles
+      }
+      LB.glass.add(fx, 2.82, zc, 0.02, 0.6, bw - 0.12);                    // transom glass
+      for (const dz of [-bw / 6, bw / 6]) LB.woodDark.add(fx, 2.82, zc + dz, 0.05, 0.6, 0.03); // transom glazing bars
     }
-    // pyramid roof
-    const roof = mesh(new THREE.ConeGeometry(3.5, 1.6, 4, 1), M.tent, kx, 5.1, kz, 1, 1, 1, Math.PI / 4);
-    roof.material = new THREE.MeshLambertMaterial({ color: 0xcfc3a8, emissive: 0x2a1450 });
-    const val = T.valanceTexture();
-    val.repeat.set(6, 1);
-    const valM = new THREE.MeshLambertMaterial({ map: val, transparent: true, side: THREE.DoubleSide, alphaTest: 0.4, emissive: 0x3a1a66, emissiveMap: val });
-    for (let k = 0; k < 4; k++) {
-      const v = mesh(plane, valM, kx + [0, 2.45, 0, -2.45][k], 4.12, kz + [2.45, 0, -2.45, 0][k], 4.9, 0.5, 1, (k * Math.PI) / 2);
-      v.rotation.y = [0, Math.PI / 2, Math.PI, -Math.PI / 2][k];
+
+    // glass-front bookcases filled with books (back wall + both side walls)
+    const spine = [0x5a1f1b, 0x7a2b22, 0x2f4a33, 0x1f3550, 0x6b4a1e, 0x8a6a2a, 0x3b2a22, 0x47243a, 0x2a3c3c, 0x9b7b4b, 0x5d3a1a];
+    const bookcase = (cx: number, cz: number, ry: number, w: number) => {
+      const H = 2.5, dep = 0.42, shelves = 6;
+      const c = Math.cos(ry), s = Math.sin(ry);
+      const at = (lx: number, lz: number): [number, number] => [cx + lx * c + lz * s, cz - lx * s + lz * c];
+      // carcass
+      const back = at(0, -dep / 2);
+      LB.woodDark.add(back[0], 0.3 + H / 2, back[1], w, H, 0.04, ry);
+      for (const sx of [-1, 1]) { const p = at(sx * w / 2, 0); LB.woodDark.add(p[0], 0.3 + H / 2, p[1], 0.06, H, dep, ry); }
+      const top = at(0, 0.02); LB.woodDark.add(top[0], 0.3 + H + 0.06, top[1], w + 0.12, 0.12, dep + 0.08, ry);
+      for (let k = 0; k <= shelves; k++) {
+        const y = 0.36 + k * ((H - 0.1) / shelves);
+        const p = at(0, 0);
+        LB.woodDark.add(p[0], y, p[1], w - 0.04, 0.03, dep - 0.02, ry);
+        if (k === shelves) break;
+        // books along the shelf, varied size, a few leaning
+        let lx = -w / 2 + 0.05;
+        while (lx < w / 2 - 0.08) {
+          const bwid = 0.028 + rand() * 0.05, bh = (H / shelves) * (0.62 + rand() * 0.28);
+          if (rand() < 0.06) { lx += 0.08; continue; } // small gaps feel real
+          const q = at(lx + bwid / 2, -0.02 - rand() * 0.04);
+          const lean = rand() < 0.07 ? (rand() - 0.5) * 0.35 : 0;
+          LB.books.add(q[0], y + 0.015 + bh / 2, q[1], bwid, bh, 0.24 + rand() * 0.06, ry, spine[Math.floor(rand() * spine.length)], 0, lean);
+          lx += bwid + 0.004;
+        }
+      }
+      // glazed doors on the case
+      for (const sx of [-1, 1]) {
+        const p = at(sx * w / 4, dep / 2 + 0.01);
+        LB.glass.add(p[0], 0.3 + H / 2, p[1], w / 2 - 0.04, H - 0.1, 0.015, ry);
+        const k = at(sx * 0.04, dep / 2 + 0.03);
+        LB.brass.add(k[0], 1.45, k[1], 0.02, 0.1, 0.02, ry);
+      }
+    };
+    for (let i = 0; i < 5; i++) bookcase(x0 + 0.42, z0 + 0.75 + i * 1.22, Math.PI / 2, 1.18);
+    for (let i = 0; i < 3; i++) {
+      bookcase(x0 + 1.15 + i * 1.22, z0 + 0.42, 0, 1.18);
+      bookcase(x0 + 1.15 + i * 1.22, z1 - 0.42, Math.PI, 1.18);
     }
-    pointLight(kx, 3.8, kz, 0x8a4dff, 30, 14);
-    glows.add(kx, 4.0, kz, 0xa070ff, 6, false);
-    hangingLamp(kx, 3.6, kz, 0xffc070);
-    // logo discs on the railing
-    const logoM = new THREE.MeshBasicMaterial({ map: T.logoTexture(), transparent: true });
-    mesh(new THREE.CircleGeometry(0.45, 32), logoM, kx, 2.5, kz + 2.26);
-    const l2 = mesh(new THREE.CircleGeometry(0.45, 32), logoM, kx + 2.26, 2.5, kz, 1, 1, 1, Math.PI / 2);
-    void l2;
-    // palms/plants around the base
-    for (let i = 0; i < 6; i++) MB.bush.add(kx + 2.6 + rand() * 0.8, Math.max(0, (0.6 + rand() * 0.6) - 0.5), kz - 2 + i * 0.8, rand() * 6, 0.35);
+    // reading table with benches and an oil lamp
+    const libBench = new ModelBatch(A.models.painted_wooden_bench, { tint: 0x9a7a5a });
+    const oilLamp = new ModelBatch(A.models.vintage_oil_lamp);
+    const clock = new ModelBatch(A.models.vintage_grandfather_clock_01);
+    const cabinet = new ModelBatch(A.models.GothicCabinet_01);
+    rectTable(LX + 0.6, 0.31, LZ, 1.6, 0.8, Math.PI / 2);
+    const bench = (x: number, y: number, z: number, yaw: number, acts: Act[]) => {
+      placeSeat(libBench, A.models.painted_wooden_bench, x, y, z, yaw, 1, 2, acts, 0.55);
+    };
+    bench(LX + 0.6 - 0.75, 0.31, LZ, Math.PI / 2, ['read']);
+    bench(LX + 0.6 + 0.75, 0.31, LZ, -Math.PI / 2, ['read', 'read', 'chai']);
+    const tableTop = TABLE_H + 0.31;
+    // books on the tables: a small stack and an open book, for that reading-room feel
+    const leather = [0x5a1f1b, 0x7a2b22, 0x2f4a33, 0x1f3550, 0x6b4a1e, 0x47243a];
+    const tableBooks = (x: number, y: number, z: number, ry: number) => {
+      const c = Math.cos(ry), sn = Math.sin(ry);
+      const at = (lx: number, lz: number): [number, number] => [x + lx * c + lz * sn, z - lx * sn + lz * c];
+      // stack of 3 closed books, slightly askew
+      let h = y;
+      for (let k = 0; k < 3; k++) {
+        const th = 0.03 + rand() * 0.02;
+        const p = at(-0.42 + rand() * 0.02, 0.05);
+        LB.books.add(p[0], h + th / 2, p[1], 0.2 - k * 0.015, th, 0.15 - k * 0.01, ry + (rand() - 0.5) * 0.3, leather[Math.floor(rand() * leather.length)]);
+        h += th;
+      }
+      // an open book: two pages on a spine, gently raised
+      const o = at(0.05, -0.05);
+      for (const sd of [-1, 1]) {
+        const pg = at(0.05 + sd * 0.085, -0.05);
+        LB.books.add(pg[0], y + 0.018, pg[1], 0.16, 0.012, 0.22, ry, 0xb8ab90, 0, sd * 0.08);
+      }
+      LB.books.add(o[0], y + 0.008, o[1], 0.34, 0.01, 0.235, ry, 0x5a1f1b); // cover underneath
+    };
+    tableBooks(LX + 0.6, tableTop, LZ + 0.25, Math.PI / 2);
+    oilLamp.add(LX + 0.6, tableTop, LZ - 0.35, 0, 1);
+    glows.add(LX + 0.6, tableTop + 0.32, LZ - 0.35, 0xffb45a, 0.9, false);
+    hangingLamp(LX + 0.6, G - 0.1, LZ, 0xffc27a);
+    pointLight(LX + 0.4, 2.4, LZ, 0xffb877, 22, 9);
+
+    // ---------- floor slab with carved fascia ----------
+    LB.woodDark.add(LX, G + 0.4, LZ, W + 0.5, 0.32, D + 0.5);
+    for (let z = z0 - 0.2; z <= z1 + 0.2; z += 0.28) LB.woodWarm.add(x1 + 0.27, G + 0.2, z, 0.06, 0.1, 0.14);   // dentil row
+    for (let x = x0 - 0.2; x <= x1 + 0.2; x += 0.28) { LB.woodWarm.add(x, G + 0.2, z1 + 0.27, 0.14, 0.1, 0.06); LB.woodWarm.add(x, G + 0.2, z0 - 0.27, 0.14, 0.1, 0.06); }
+
+    // ---------- upper floor: terracotta tiles, turned-wood railing ----------
+    quad(terracotta, LX, FY + 0.29, LZ, W + 0.4, D + 0.4);
+    const UP = FY + 0.3;
+    const railRun = (ax: number, az: number, bx: number, bz: number, skip?: (x: number, z: number) => boolean) => {
+      const len = Math.hypot(bx - ax, bz - az), n = Math.round(len / 0.16);
+      for (let i = 0; i <= n; i++) {
+        const x = ax + ((bx - ax) * i) / n, z = az + ((bz - az) * i) / n;
+        if (skip?.(x, z)) continue;
+        LB.baluster.add(x, UP + 0.42, z, 0.07, 0.78, 0.07);
+      }
+      const ang = Math.atan2(bx - ax, bz - az);
+      LB.woodWarm.add((ax + bx) / 2, UP + 0.86, (az + bz) / 2, 0.1, 0.08, len + 0.1, ang);
+      LB.woodWarm.add((ax + bx) / 2, UP + 0.04, (az + bz) / 2, 0.08, 0.06, len, ang);
+    };
+    const ex0 = x0 - 0.15, ex1 = x1 + 0.15, ez0 = z0 - 0.15, ez1 = z1 + 0.15;
+    railRun(ex1, ez0, ex1, ez1);                                          // front
+    railRun(ex0, ez0, ex1, ez0);                                          // street-far side
+    railRun(ex0, ez1, ex1, ez1, (x) => x < x0 + 1.4);                    // stair side, opening at the top of the stairs
+    // round timber columns with capitals
+    for (const x of [ex0 + 0.1, LX, ex1 - 0.1]) for (const z of [ez0 + 0.1, ez1 - 0.1]) {
+      LB.cyl.add(x, UP + 1.25, z, 0.22, 2.5, 0.22);
+      LB.woodDark.add(x, UP + 2.55, z, 0.38, 0.14, 0.38);
+      LB.woodDark.add(x, UP + 0.05, z, 0.34, 0.1, 0.34);
+    }
+    for (const z of [LZ]) for (const x of [ex0 + 0.1, ex1 - 0.1]) LB.cyl.add(x, UP + 1.25, z, 0.22, 2.5, 0.22);
+    // beams carrying the roof
+    for (const x of [ex0 + 0.1, ex1 - 0.1]) LB.woodDark.add(x, UP + 2.68, LZ, 0.24, 0.18, D + 0.4);
+    for (const z of [ez0 + 0.1, ez1 - 0.1]) LB.woodDark.add(LX, UP + 2.68, z, W + 0.4, 0.18, 0.24);
+    // jali (lattice) screen along the back, a traditional touch
+    for (let i = 0; i <= 26; i++) {
+      const z = ez0 + 0.3 + (i / 26) * (D - 0.3);
+      LB.woodWarm.add(ex0 + 0.05, UP + 1.3, z, 0.04, 2.4, 0.035);
+    }
+    for (let k = 0; k <= 10; k++) LB.woodWarm.add(ex0 + 0.05, UP + 0.15 + k * 0.23, LZ, 0.04, 0.035, D);
+
+    // furniture: two long tables with benches, oil lamps, clock and a glazed cabinet
+    for (const dz of [-1.35, 1.35]) {
+      const tx = LX + 0.7, tz = LZ + dz;
+      rectTable(tx, UP, tz, 1.5, 0.75, 0);
+      bench(tx, UP, tz - 0.7, 0, ['read', 'chai', 'talk']);
+      bench(tx, UP, tz + 0.7, Math.PI, ['read', 'chai']);
+      const top = UP + TABLE_H;
+      tableBooks(tx - 0.1, top, tz, 0);
+      oilLamp.add(tx + 0.5, top, tz, 0, 1);
+      glows.add(tx + 0.5, top + 0.32, tz, 0xffb45a, 1.1, false);
+    }
+    clock.add(ex0 + 0.45, UP, ez0 + 0.55, Math.PI / 2, 1);
+    cabinet.add(ex0 + 0.6, UP, LZ + 0.2, Math.PI / 2, 0.85);
+    for (const [x, z] of [[LX - 1.2, LZ - 1.4], [LX + 1.6, LZ + 1.4], [LX + 1.6, LZ - 1.4]]) hangingLamp(x, UP + 2.4, z, 0xffcf8a);
+    pointLight(LX + 0.5, UP + 2.2, LZ, 0xffcf8f, 16, 10);
+
+    // ---------- clay-tile hip roof with exposed rafter ends ----------
+    const RB = UP + 2.78, RH = 1.9, hx = W / 2 + 0.95, hz = D / 2 + 0.95;
+    const roofGeo = new THREE.ConeGeometry(1, RH, 4, 1, true);
+    const roofMesh = new THREE.Mesh(roofGeo, clay);
+    roofMesh.rotation.y = Math.PI / 4;
+    const roofG = new THREE.Group();
+    roofG.position.set(LX, RB + RH / 2, LZ);
+    roofG.scale.set(hx / 0.7071, 1, hz / 0.7071);
+    roofG.add(roofMesh);
+    root.add(roofG);
+    // underside board so the roof reads solid from below
+    const soffit = quad(woodDark, LX, RB + 0.01, LZ, hx * 2, hz * 2);
+    soffit.rotation.x = Math.PI / 2;
+    // fascia + rafter tails all round
+    LB.woodDark.add(LX, RB - 0.05, LZ + hz, hx * 2, 0.16, 0.08);
+    LB.woodDark.add(LX, RB - 0.05, LZ - hz, hx * 2, 0.16, 0.08);
+    LB.woodDark.add(LX + hx, RB - 0.05, LZ, 0.08, 0.16, hz * 2);
+    LB.woodDark.add(LX - hx, RB - 0.05, LZ, 0.08, 0.16, hz * 2);
+    for (let z = LZ - hz + 0.3; z < LZ + hz; z += 0.45) { LB.woodWarm.add(LX + hx - 0.45, RB - 0.12, z, 0.9, 0.08, 0.08); LB.woodWarm.add(LX - hx + 0.45, RB - 0.12, z, 0.9, 0.08, 0.08); }
+    for (let x = LX - hx + 0.3; x < LX + hx; x += 0.45) { LB.woodWarm.add(x, RB - 0.12, LZ + hz - 0.45, 0.08, 0.08, 0.9); LB.woodWarm.add(x, RB - 0.12, LZ - hz + 0.45, 0.08, 0.08, 0.9); }
+    // ridge finial
+    LB.brass.add(LX, RB + RH + 0.18, LZ, 0.06, 0.4, 0.06);
+
+    // ---------- exterior wooden stair on the +z side, rising toward the back ----------
+    const steps = 14, run = 0.3, rise = UP / steps;
+    const sz0 = z1 + 0.85;
+    for (let i = 0; i < steps; i++) {
+      const sx = x1 - 0.4 - i * run;
+      LB.woodWarm.add(sx, (i + 1) * rise - 0.04, sz0, run + 0.02, 0.07, 1.1);
+    }
+    // stringers + handrails follow the treads: they climb toward -x (the back), so the slope is negative about z
+    const span = (steps - 1) * run;
+    const sLen = Math.hypot(span, UP - rise) + 0.5;
+    const sAng = -Math.atan2(UP - rise, span);
+    const midX = x1 - 0.4 - span / 2, midY = (rise + UP) / 2;
+    for (const dz of [-0.58, 0.58]) {
+      const st = mesh(box, woodDark, midX, midY - 0.14, sz0 + dz, sLen, 0.28, 0.07);
+      st.rotation.z = sAng;
+      const hr = mesh(box, woodWarm, midX, midY + 0.86, sz0 + dz, sLen - 0.3, 0.07, 0.08);
+      hr.rotation.z = sAng;
+      // newel posts at the foot and the head of the stair, balusters on every second tread
+      LB.woodDark.add(x1 - 0.25, 0.55, sz0 + dz, 0.1, 1.1, 0.1);
+      LB.woodDark.add(x1 - 0.4 - span - 0.15, UP + 0.55, sz0 + dz, 0.1, 1.1, 0.1);
+      for (let i = 1; i < steps; i += 2) {
+        const bx = x1 - 0.4 - i * run;
+        LB.baluster.add(bx, (i + 1) * rise + 0.43, sz0 + dz, 0.045, 0.86, 0.045);
+      }
+    }
+    LB.woodDark.add(x0 + 0.9, UP - 0.1, sz0 - 0.1, 1.6, 0.12, 1.3); // landing at the top
+
+    // signage + planting
+    const signM = new THREE.MeshBasicMaterial({ map: T.signTexture('Library & Reading Room'), transparent: true, depthWrite: false, toneMapped: false, color: 0xcfc6b8 });
+    const sign = mesh(plane, signM, x1 + 0.3, G + 0.42, LZ, 4.6, 0.86, 1, Math.PI / 2);
+    void sign;
+    for (let i = 0; i < 5; i++) MB.bush.add(x1 + 0.8 + rand() * 0.4, 0, z0 + 0.4 + i * 1.3, rand() * 6, 0.32);
+
+    Object.values(LB).forEach((b) => b.build(root));
+    [libBench, oilLamp, clock, cabinet].forEach((b) => b.build(root));
   }
 
   // Glass-front open kitchen container (right)
@@ -476,6 +770,19 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     B.wood.add(cx + 0.6, 0.5, cz, 1.0, 1.0, 7.6); // counter
     B.metal.add(cx + 1.1, 1.3, cz - 2, 0.6, 0.6, 1.2); // kitchen equipment
     B.metal.add(cx + 1.1, 1.3, cz + 1.5, 0.6, 0.6, 1.6);
+    // billing desk at the street end: monitor, till, cashier on a stool, a short queue
+    const bz = cz + 3.2;
+    B.wood.add(cx - 0.55, 0.5, bz, 0.7, 1.0, 1.5);
+    B.white.add(cx - 0.55, 1.02, bz, 0.78, 0.04, 1.58, 0, 0xe9e4da);
+    B.dark.add(cx - 0.45, 1.3, bz + 0.2, 0.05, 0.36, 0.55);               // monitor
+    mesh(plane, new THREE.MeshBasicMaterial({ color: 0x9fd0ff, toneMapped: false }), cx - 0.48, 1.3, bz + 0.2, 0.5, 0.3, 1, -Math.PI / 2);
+    B.dark.add(cx - 0.6, 1.1, bz - 0.35, 0.35, 0.12, 0.4);               // till
+    B.metalCyl.add(cx + 0.1, 0.32, bz, 0.4, 0.64, 0.4);                   // stool
+    crowd.add({ x: cx + 0.1, y: 0.66, z: bz, yaw: -Math.PI / 2, pose: 'sit', act: 'type', look: { shirt: 0x2e5a88, apron: 0x7a2b22 } });
+    crowd.add({ x: cx - 1.25, y: 0, z: bz + 0.25, yaw: Math.PI / 2, pose: 'stand', act: 'talk' });
+    crowd.add({ x: cx - 1.3, y: 0, z: bz - 0.55, yaw: Math.PI / 2 - 0.3, pose: 'stand', act: 'idle' });
+    // cook behind the open counter
+    crowd.add({ x: cx + 1.15, y: 0, z: cz - 0.4, yaw: -Math.PI / 2, pose: 'stand', act: 'chop', look: { shirt: 0xf4f4f0, pants: 0x2a2a2a, apron: 0xf4f4f0, chefCap: true, sleeves: true } });
     for (let i = -3; i <= 3; i += 2) glows.add(cx, 2.95, cz + i, 0xffe2b8, 0.7, false);
     pointLight(cx - 0.5, 2.5, cz, 0xffe0b0, 10, 12);
     // promo standees
@@ -487,7 +794,6 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     B.dark.add(cx - 2.62, 0.15, cz + 3.4, 0.5, 0.3, 0.3);
   }
   // plaza dressing
-  lampPost(-6.4, -1.2, 5.6);
   lampPost(3.4, -0.5, 5.6);
   for (let i = 0; i < 7; i++) MB.bush.add(-3 + rand() * 0.6, Math.max(0, (0.5 + rand() * 0.4) - 0.5), 2 - i * 0.6, rand() * 6, 0.35);
   for (let i = 0; i < 7; i++) MB.bush.add(3 + rand() * 0.6, Math.max(0, (0.5 + rand() * 0.4) - 0.5), 1 - i * 0.6, rand() * 6, 0.35);
@@ -495,8 +801,12 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
   // ======================================================================
   // 2. GARDEN WALK  (z 0 .. -42)
   // ======================================================================
-  hedgeRow(-1.9, -1, -1.9, -42, 0.6, 0.5);
-  hedgeRow(1.9, -1, 1.9, -42, 0.6, 0.5);
+  hedgeRow(-1.9, -1, -1.9, -8.6, 0.6, 0.5);     // gap at the kitchen pass
+  hedgeRow(-1.9, -10.8, -1.9, -15.6, 0.6, 0.5);  // gap at the dining hall entrance
+  hedgeRow(-1.9, -20.4, -1.9, -42, 0.6, 0.5);
+  hedgeRow(1.9, -1, 1.9, -11.2, 0.6, 0.5);      // gaps at both gazebo paths
+  hedgeRow(1.9, -13.4, 1.9, -22.2, 0.6, 0.5);
+  hedgeRow(1.9, -24.6, 1.9, -42, 0.6, 0.5);
   for (let z = -3; z > -42; z -= 7) {
     // keep sight-lines open toward the chalk hall (left) and gazebos (right)
     if (z > -13 || z < -23) pineTree(-3.1, z, 0.95);
@@ -505,7 +815,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     bollard(1.65, z - 5);
   }
   for (let z = -6; z > -42; z -= 9) {
-    if (z > -12 || z < -24) broadTree(-5.6, z, 1.1);
+    if (z > -4 || z < -24) broadTree(-5.6, z, 1.1); // keep the kitchen and hall in view
     broadTree(5.4, z - 4, 1.05);
   }
   // pebble edging
@@ -515,7 +825,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
   }
   // string lights along the walk
   for (let z = 4; z > -40; z -= 8) {
-    if (z > -10 || z < -24) lampPost(-2.6, z, 3.6);
+    if ((z > -10 && z < 0) || z < -24) lampPost(-2.6, z, 3.6); // none in front of the library or the hall
     if (z - 4 > -8 || z - 4 < -27) lampPost(2.6, z - 4, 3.6);
     stringLights(new THREE.Vector3(-2.6, 3.5, z), new THREE.Vector3(2.6, 3.5, z - 4), 0.5, 12);
     stringLights(new THREE.Vector3(2.6, 3.5, z - 4), new THREE.Vector3(-2.6, 3.5, z - 8), 0.5, 12);
@@ -545,31 +855,168 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
   };
   gazebo(7.2, -13);
   gazebo(7.2, -23);
-  sofa(4.8, -31, -Math.PI / 2, 1.6);
+  sofa(4.8, -31, Math.PI / 2, 1.6);
   table(5.9, -31, 0.6, 1.2, 0.55, 'white');
   pointLight(7.2, 2.2, -18, 0xbfd4ff, 14, 12);
 
-  // Chalk-art dining hall (left side), open toward the walk
+  // Dining hall, reorganised as an English-style cafe (left side, open toward the walk).
+  //   - centre aisle kept clear from the walk to an aquarium set into the chalk wall
+  //   - two columns of round tables (4 chairs each) either side of the aisle
+  //   - a service counter with a lit pastry case along the north wall
+  const fish: { m: THREE.InstancedMesh; data: { cx: number; cy: number; cz: number; rx: number; rz: number; sp: number; ph: number }[] } = { m: null as unknown as THREE.InstancedMesh, data: [] };
   {
+    const X = opts.assets.textures;
     const hx = -8.2, hz = -18;
+    const HX0 = hx - 3, HX1 = hx + 3, HZ0 = hz - 4.5, HZ1 = hz + 4.5;
+    const FL = 0.16;
     B.woodLight.add(hx, 0.08, hz, 6, 0.16, 9);
-    const wall = mesh(plane, M.chalk, hx - 2.9, 1.75, hz, 9, 3.4, 1, Math.PI / 2);
-    void wall;
-    mesh(box, M.darkSlat, hx, 1.75, hz - 4.5, 6, 3.5, 0.15);
-    mesh(box, M.darkSlat, hx, 1.75, hz + 4.5, 6, 3.5, 0.15);
-    B.dark.add(hx, 3.55, hz, 6.2, 0.15, 9.2);
-    for (let i = -1; i <= 1; i++) {
-      const tz = hz + i * 2.7;
-      table(hx - 1, tz, 1.5, 0.8, 0.76, 'wood');
-      chair(hx - 1, tz - 0.75, 0);
-      chair(hx - 1, tz + 0.75, Math.PI);
-      hangingLamp(hx - 1, 2.6, tz, 0xffb75e);
+    const fl = mesh(plane, surface(X.herringbone_parquet, 3, 4.5, { color: 0xcdb397 }), hx, FL + 0.005, hz, 5.9, 8.9);
+    fl.rotation.x = -Math.PI / 2;
+    // back wall: chalk art (kept) with the aquarium framed in the middle
+    mesh(plane, M.chalk, HX0 + 0.1, 1.85, hz, 9, 3.4, 1, Math.PI / 2);
+    // side walls: cream plaster above dark wood wainscot
+    const plaster = new THREE.MeshStandardMaterial({ color: 0xeadfc8, roughness: 0.95 });
+    const wains = surface(X.old_wood_floor, 3, 0.6, { color: 0x5a3c2a });
+    for (const z of [HZ0, HZ1]) {
+      mesh(box, plaster, hx, 1.9, z, 6, 3.5, 0.15);
+      mesh(box, wains, hx, FL + 0.55, z + (z < hz ? 0.09 : -0.09), 5.9, 1.1, 0.04);
+      B.wood.add(hx, FL + 1.12, z + (z < hz ? 0.1 : -0.1), 5.9, 0.06, 0.06);
     }
-    B.dark.add(hx + 2.95, 1.75, hz - 4.5, 0.12, 3.5, 0.12);
-    B.dark.add(hx + 2.95, 1.75, hz + 4.5, 0.12, 3.5, 0.12);
-    pointLight(hx, 2.8, hz, 0xffb06a, 28, 11);
-    // neon strip
-    for (let i = 0; i < 24; i++) glows.add(hx - 2.8, 3.3, hz - 4.3 + i * 0.37, 0x5b6cff, 0.5, false);
+    // coffered timber ceiling
+    const ceil = mesh(plane, surface(X.old_wood_floor, 3, 4, { color: 0x6a4a34 }), hx, 3.5, hz, 6, 9);
+    ceil.rotation.x = Math.PI / 2;
+    B.dark.add(hx, 3.6, hz, 6.3, 0.15, 9.3);
+    for (let z = HZ0 + 1.5; z < HZ1; z += 1.5) B.wood.add(hx, 3.42, z, 6, 0.14, 0.14);
+    B.dark.add(HX1 - 0.05, 1.8, HZ0, 0.14, 3.5, 0.14);
+    B.dark.add(HX1 - 0.05, 1.8, HZ1, 0.14, 3.5, 0.14);
+
+    // --- aquarium (back wall, centre of the aisle) ---
+    const ax = HX0 + 0.45, ay = FL + 1.0;
+    const cab = surface(X.old_wood_floor, 1, 1, { color: 0x3e2a1e });
+    mesh(box, cab, ax, FL + 0.45, hz, 0.62, 0.9, 2.9);                   // cabinet base
+    mesh(box, cab, ax, ay + 1.33, hz, 0.66, 0.16, 2.96);                  // hood
+    const water = new THREE.MeshStandardMaterial({ color: 0x1f6f95, emissive: 0x06324a, emissiveIntensity: 0.6, transparent: true, opacity: 0.32, roughness: 0.05, depthWrite: false });
+    const tankGlass = new THREE.MeshStandardMaterial({ color: 0xdff3fa, transparent: true, opacity: 0.12, roughness: 0.02, metalness: 0.1, envMapIntensity: 1.5, depthWrite: false });
+    mesh(box, new THREE.MeshStandardMaterial({ color: 0xd8c08a, roughness: 1 }), ax, ay + 0.06, hz, 0.5, 0.12, 2.6); // sand
+    for (let k = 0; k < 7; k++) B.stone.add(ax + (rand() - 0.5) * 0.3, ay + 0.15, hz + (rand() - 0.5) * 2.2, 0.12 + rand() * 0.12, 0.08 + rand() * 0.1, 0.14, rand() * 3);
+    const weed = new THREE.MeshStandardMaterial({ color: 0x3f9a4a, emissive: 0x0b2a10 });
+    for (let k = 0; k < 9; k++) {
+      const w = mesh(new THREE.ConeGeometry(0.05, 0.6 + rand() * 0.4, 5), weed, ax + (rand() - 0.5) * 0.3, ay + 0.45, hz - 1.15 + k * 0.29 + rand() * 0.1);
+      w.rotation.z = (rand() - 0.5) * 0.3;
+    }
+    mesh(box, water, ax, ay + 0.6, hz, 0.5, 1.12, 2.6);
+    mesh(box, tankGlass, ax, ay + 0.6, hz, 0.54, 1.2, 2.66);
+    pointLight(ax + 0.35, ay + 0.7, hz, 0x5ab8e6, 4, 3.5);
+    // fish: small instanced bodies that swim lazy loops inside the tank
+    const fishGeo = new THREE.ConeGeometry(0.05, 0.19, 6).rotateX(Math.PI / 2);
+    fish.m = new THREE.InstancedMesh(fishGeo, new THREE.MeshStandardMaterial({ roughness: 0.4, emissive: 0x111111 }), 16);
+    const fc = [0xff8a1f, 0xffd23f, 0xff5a5f, 0x4fc3f7, 0xf2f2f2, 0xff8a1f];
+    for (let k = 0; k < 16; k++) {
+      fish.m.setColorAt(k, new THREE.Color(fc[k % fc.length]));
+      fish.data.push({ cx: ax, cy: ay + 0.3 + rand() * 0.7, cz: hz + (rand() - 0.5) * 1.2, rx: 0.08 + rand() * 0.08, rz: 0.4 + rand() * 0.7, sp: 0.3 + rand() * 0.5, ph: rand() * 6 });
+    }
+    fish.m.frustumCulled = false;
+    root.add(fish.m);
+
+    // --- service counter + pastry case along the north wall ---
+    const cz = HZ1 - 0.55;
+    const counterWood = surface(X.old_wood_floor, 2, 0.6, { color: 0x4a3020 });
+    mesh(box, counterWood, hx - 0.6, FL + 0.52, cz, 3.8, 1.04, 0.62);
+    mesh(box, new THREE.MeshStandardMaterial({ color: 0xece7de, roughness: 0.25 }), hx - 0.6, FL + 1.06, cz, 3.9, 0.05, 0.7); // marble top
+    mesh(box, new THREE.MeshStandardMaterial({ color: 0xeaf4f6, transparent: true, opacity: 0.18, roughness: 0.02, depthWrite: false }), hx - 1.4, FL + 1.32, cz + 0.02, 1.6, 0.48, 0.55);
+    for (let k = 0; k < 10; k++) { // pastries + cakes in the case
+      const px = hx - 2.1 + (k % 5) * 0.32, pz = cz - 0.1 + Math.floor(k / 5) * 0.22;
+      B.food.add(px, FL + 1.16 + Math.floor(k / 5) * 0.16, pz, 0.16, 0.08, 0.16, 0, [0xe8b86a, 0x8a4b2a, 0xf3d9b1, 0xd45d6a, 0xc98a3c][k % 5]);
+    }
+    glows.add(hx - 1.4, FL + 1.5, cz, 0xfff0d0, 1.2, false);
+    B.metal.add(hx + 0.6, FL + 1.32, cz + 0.05, 0.55, 0.45, 0.42);      // espresso machine
+    B.dark.add(hx + 0.6, FL + 1.38, cz - 0.17, 0.5, 0.12, 0.02);
+    for (const k of [0, 1, 2]) B.white.add(hx + 1.1 + k * 0.16, FL + 1.13, cz - 0.1, 0.07, 0.08, 0.07, 0, 0xf2ede4); // cups
+    // menu board above the counter
+    mesh(plane, M.chalk, hx - 0.6, 2.55, HZ1 - 0.1, 3.2, 1.1, 1, Math.PI);
+    // baristas behind the counter, facing the room
+    crowd.add({ x: hx - 1.3, y: FL, z: HZ1 - 0.25, yaw: Math.PI, pose: 'stand', act: 'chop', look: { shirt: 0x1d1d1f, pants: 0x1d1d1f, apron: 0x6b3a26 } });
+    crowd.add({ x: hx + 0.6, y: FL, z: HZ1 - 0.25, yaw: Math.PI, pose: 'stand', act: 'stir', look: { shirt: 0xf2efe8, pants: 0x1d1d1f, apron: 0x6b3a26 } });
+
+    // --- tables: two columns either side of the clear centre aisle ---
+    const tableAt = (tx: number, tz: number) => {
+      roundTable(tx, FL, tz, 0.95);
+      const r = 0.72;
+      for (const ang of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+        const cxp = tx + Math.sin(ang) * r, czp = tz + Math.cos(ang) * r;
+        chair(cxp, czp, Math.atan2(tx - cxp, tz - czp), false, FL, ['eat', 'eat', 'talk', 'chai'], 0.55);
+      }
+      // plates + glasses on the table
+      const top = FL + TABLE_H + 0.01;
+      for (const ang of [0.3, 1.9, 3.4, 5.0]) B.white.add(tx + Math.sin(ang) * 0.27, top, tz + Math.cos(ang) * 0.27, 0.22, 0.015, 0.22, 0, 0xf4f1ea);
+      B.food.add(tx, top + 0.04, tz, 0.14, 0.07, 0.14, 0, 0xe0a040);
+      hangingLamp(tx, 2.75, tz, 0xffc27a);
+    };
+    for (const tx of [hx + 1.7, hx, hx - 1.7]) {
+      tableAt(tx, hz + 2.25);
+      tableAt(tx, hz - 2.25);
+    }
+    pointLight(hx, 2.8, hz, 0xffb06a, 24, 11);
+    pointLight(hx - 1.5, 2.6, hz - 2.4, 0xffc890, 10, 7);
+  }
+
+  // CCT kitchen, next to the dining hall (on its left as seen from the walk). Waiters come and go from here.
+  const KX = -8.2, KZ = -9.6;
+  {
+    const X = opts.assets.textures;
+    const kw = 6.0, kd = 5.0;
+    const kx0 = KX - kw / 2, kx1 = KX + kw / 2, kz0 = KZ - kd / 2, kz1 = KZ + kd / 2;
+    const steel = new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.85, roughness: 0.32 });
+    const tile = new THREE.MeshStandardMaterial({ color: 0xb9b2a6, roughness: 0.7 });
+    mesh(box, surface(X.slate_floor, 3, 2, { color: 0x9a948a }), KX, 0.06, KZ, kw, 0.12, kd);
+    mesh(box, tile, kx0 + 0.08, 1.6, KZ, 0.16, 3.2, kd);                 // back wall (white tiles)
+    mesh(box, M.darkSlat, KX, 1.6, kz0 + 0.08, kw, 3.2, 0.16);           // side walls
+    mesh(box, M.darkSlat, KX, 1.6, kz1 - 0.08, kw, 3.2, 0.16);
+    mesh(box, M.slatWall, KX, 3.25, KZ, kw + 0.5, 0.12, kd + 0.5);       // roof
+    // front: low wall + steel pass counter (service hatch), doorway at the road end
+    mesh(box, M.darkSlat, kx1 - 0.08, 0.55, KZ + 0.55, 0.16, 1.1, kd - 1.2);
+    mesh(box, steel, kx1 - 0.08, 1.12, KZ + 0.55, 0.5, 0.05, kd - 1.2);
+    B.dark.add(kx1 - 0.08, 2.9, KZ, 0.16, 0.6, kd);                       // header beam
+    for (let k = 0; k < 6; k++) B.white.add(kx1 - 0.08, 1.18, KZ - 0.9 + k * 0.6, 0.24, 0.015, 0.24, 0, 0xf4f1ea); // plates on the pass
+    glows.add(kx1 - 0.3, 2.4, KZ + 0.6, 0xffb56b, 0.5, false);           // heat lamp over the pass
+    // cooking line along the back wall
+    mesh(box, steel, kx0 + 0.6, 0.48, KZ, 0.9, 0.95, kd - 0.6);
+    mesh(box, steel, kx0 + 0.45, 2.5, KZ, 0.9, 0.5, kd - 0.8);            // extractor hood
+    for (let k = 0; k < 4; k++) {
+      const pz = kz0 + 0.9 + k * 1.05;
+      B.metalCyl.add(kx0 + 0.6, 1.05, pz, 0.32, 0.2, 0.32, 0, 0x333333);  // pots / kadhai
+      glows.add(kx0 + 0.6, 0.98, pz, 0xff7a1a, 0.35);                      // flames (flicker)
+    }
+    mesh(box, steel, KX + 0.6, 0.48, KZ + 0.2, 1.0, 0.95, 2.2);           // prep island
+    for (let k = 0; k < 5; k++) B.food.add(KX + 0.6 + (rand() - 0.5) * 0.6, 1.0, KZ - 0.6 + k * 0.4, 0.13, 0.1, 0.13, 0, [0xd94a2a, 0x6aa84f, 0xf2c14e][k % 3]);
+    for (const y of [1.5, 1.95]) B.wood.add(kx0 + 0.25, y, KZ, 0.3, 0.04, kd - 0.8); // shelves
+    pointLight(KX, 2.6, KZ, 0xffe6c8, 6, 8);
+    const ks = mesh(plane, new THREE.MeshBasicMaterial({ map: T.signTexture('CCT Kitchen'), transparent: true, depthWrite: false, toneMapped: false, color: 0xcfc6b8 }), kx1 + 0.02, 2.9, KZ, 3.6, 0.68, 1, Math.PI / 2);
+    void ks;
+    // chefs on the line + one at the island + one calling orders at the pass
+    const chef = { shirt: 0xf4f4f0, pants: 0x2a2a2a, apron: 0xf4f4f0, chefCap: true, sleeves: true };
+    crowd.add({ x: kx0 + 1.3, y: 0.12, z: kz0 + 1.4, yaw: -Math.PI / 2, pose: 'stand', act: 'stir', look: chef });
+    crowd.add({ x: kx0 + 1.3, y: 0.12, z: kz0 + 3.5, yaw: -Math.PI / 2, pose: 'stand', act: 'stir', look: chef });
+    crowd.add({ x: KX + 1.35, y: 0.12, z: KZ + 0.5, yaw: -Math.PI / 2, pose: 'stand', act: 'chop', look: chef });
+    crowd.add({ x: kx1 - 0.6, y: 0.12, z: KZ + 1.0, yaw: Math.PI / 2, pose: 'stand', act: 'chop', look: { ...chef, chefCap: false } });
+  }
+
+  // waiters: out of the kitchen door, down the walk, to the tables, and back again
+  {
+    const P = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    const door = P(KX + 3.4, 0.02, KZ - 2.0);         // kitchen doorway, facing the hall
+    const waiter = { shirt: 0xf2efe8, pants: 0x1d1d1f, apron: 0x7a2b22, sleeves: true };
+    const out = P(-4.0, 0.02, -9.8), walk = P(-0.6, 0.02, -9.8);
+    const routes: THREE.Vector3[][] = [
+      [door, P(-4.2, 0.02, -13.2), P(-4.2, 0.02, -18.0), P(-7.3, 0.16, -18.0)],                 // dining hall, aisle (near tables)
+      [door, P(-4.4, 0.02, -13.0), P(-4.4, 0.02, -18.4), P(-9.0, 0.16, -18.4)],                 // dining hall, far tables
+      [door, out, walk, P(0.8, 0.02, -12.3), P(5.0, 0.1, -12.6)],                                // gazebo 1
+      [door, out, walk, P(0.8, 0.02, -23.4), P(5.0, 0.1, -23.4)],                                // gazebo 2
+      [door, out, walk, P(-0.7, 0.02, 2.0), P(-3.8, 0.02, 4.75), P(-6.6, 0.31, 4.75)],           // library reading table
+    ];
+    routes.forEach((path, k) => crowd.add({ x: path[0].x, y: 0, z: path[0].z, yaw: 0, pose: 'walk', act: 'serve', path, pause: 2.5 + k * 0.7, look: waiter }));
+    // a waiter working the pavilion ground floor
+    crowd.add({ x: -8, y: 0.1, z: -77.6, yaw: 0, pose: 'walk', act: 'serve', path: [P(-8.5, 0.1, -77.6), P(0, 0.1, -77.4), P(8.5, 0.1, -77.6)], pause: 3, look: waiter });
   }
 
   // ======================================================================
@@ -1021,6 +1468,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
 
   Object.values(B).forEach((b) => b.build(root));
   Object.values(MB).forEach((b) => b.build(root));
+  // people are rendered by people.ts from crowd.list (see journey.ts)
   const glowMat = glows.build(root, glowTex, opts.pixelRatio);
 
   // ---------- sky & stars ----------
@@ -1265,7 +1713,6 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
 
   // ---------- hotspots (HTML pins projected from 3D) ----------
   const pins: Pin[] = [
-    { id: 'kiosk', label: 'Lookout kiosk', caption: 'A raised, tented wooden kiosk glowing violet. The first thing you see from the road.', img: '/media/v-arrival.webp', pos: new THREE.Vector3(-7.5, 4.4, 4.5) },
     { id: 'kitchen', label: 'Open glass kitchen', caption: 'A glass-front kitchen: every momo, pizza and shake is made in plain view.', img: '/media/v-container-kiosk.webp', pos: new THREE.Vector3(6.2, 2.4, 2.5) },
     { id: 'gazebo', label: 'Sofa gazebos', caption: 'Private gazebos with navy sofas, set back in the garden.', img: '/media/v-gazebo-sofa.webp', pos: new THREE.Vector3(7.2, 2.2, -13) },
     { id: 'hall', label: 'Chalk-art dining hall', caption: 'Hand-drawn chalk walls, warm lamps and wooden tables for families.', img: '/media/v-chalk-dining.webp', pos: new THREE.Vector3(-9.6, 2.4, -18) },
@@ -1275,12 +1722,27 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     { id: 'deck', label: 'Rooftop tent deck', caption: 'An open-air lounge under a scalloped tent, with turf underfoot and the sky above.', img: '/media/v-tent-deck.webp', pos: new THREE.Vector3(0, DECK_Y + 1.6, PZ) },
   ];
 
+  let lastT = 0;
   return {
+    crowdSpecs: crowd.list,
     pins,
     updateSkyLife,
     physSky,
     update(time: number) {
       glowMat.uniforms.uTime.value = time;
+      const dt = Math.min(0.05, Math.max(0, time - lastT));
+      lastT = time;
+      if (fish.m) {
+        const o = new THREE.Object3D();
+        fish.data.forEach((f, k) => {
+          const a = time * f.sp + f.ph;
+          o.position.set(f.cx + Math.sin(a * 1.3) * f.rx, f.cy + Math.sin(a * 0.7) * 0.06, f.cz + Math.cos(a) * f.rz);
+          o.rotation.set(0, Math.atan2(Math.cos(a * 1.3) * 1.3 * f.rx, -Math.sin(a) * f.rz) + Math.sin(time * 9 + k) * 0.12, 0);
+          o.updateMatrix();
+          fish.m.setMatrixAt(k, o.matrix);
+        });
+        fish.m.instanceMatrix.needsUpdate = true;
+      }
     },
     sun,
     setDaylight,

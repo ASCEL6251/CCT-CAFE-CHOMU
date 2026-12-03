@@ -10,12 +10,15 @@ export type ModelName =
   | 'WoodenTable_02' | 'painted_wooden_chair_02' | 'plastic_monobloc_chair_01' | 'sofa_02'
   | 'painted_wooden_sofa' | 'round_wooden_table_01' | 'street_lamp_02' | 'hanging_industrial_lamp'
   | 'security_light' | 'wooden_lantern_01' | 'potted_plant_04' | 'planter_box_01'
-  | 'shrub_03' | 'shrub_04' | 'fern_02' | 'ceramic_pot';
+  | 'shrub_03' | 'shrub_04' | 'fern_02' | 'ceramic_pot'
+  | 'GothicCabinet_01' | 'painted_wooden_bench' | 'vintage_oil_lamp' | 'vintage_grandfather_clock_01';
 
 export const MODEL_NAMES: ModelName[] = [
   'WoodenTable_02', 'painted_wooden_chair_02', 'plastic_monobloc_chair_01', 'sofa_02', 'painted_wooden_sofa',
   'round_wooden_table_01', 'street_lamp_02', 'hanging_industrial_lamp', 'security_light', 'wooden_lantern_01',
   'potted_plant_04', 'planter_box_01', 'shrub_03', 'shrub_04', 'fern_02', 'ceramic_pot',
+  // vintage library (CC0, Poly Haven)
+  'GothicCabinet_01', 'painted_wooden_bench', 'vintage_oil_lamp', 'vintage_grandfather_clock_01',
 ];
 
 export interface Part { geometry: THREE.BufferGeometry; material: THREE.Material; matrix: THREE.Matrix4 }
@@ -50,7 +53,10 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, onProgress: Prog
   const TEX = [
     'patterned_paving_02', 'square_brick_paving', 'sparse_grass', 'slate_floor',
     'corrugated_iron_02', 'white_planks_clean',
+    // vintage library surfaces (JPEG)
+    'terracotta_floor_tiles', 'herringbone_parquet', 'clay_roof_tiles', 'old_wood_floor',
   ];
+  const JPG = new Set(['terracotta_floor_tiles', 'herringbone_parquet', 'clay_roof_tiles', 'old_wood_floor']);
   const TREES = ['pine_a', 'pine_c', 'broad_a', 'bush_b'] as const;
   const total = MODEL_NAMES.length + TEX.length + TREES.length + 1;
   const tick = () => onProgress(++done, total);
@@ -87,9 +93,9 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, onProgress: Prog
     });
   const texJobs = TEX.map(async (n) => {
     const [map, normal, rough] = await Promise.all([
-      load(`${BASE}/tex/${n}_diff.webp`, true),
-      load(`${BASE}/tex/${n}_nor.webp`, false),
-      load(`${BASE}/tex/${n}_rough.webp`, false).catch(() => undefined),
+      load(`${BASE}/tex/${n}_diff.${JPG.has(n) ? 'jpg' : 'webp'}`, true),
+      load(`${BASE}/tex/${n}_nor.${JPG.has(n) ? 'jpg' : 'webp'}`, false),
+      load(`${BASE}/tex/${n}_rough.${JPG.has(n) ? 'jpg' : 'webp'}`, false).catch(() => undefined),
     ]);
     textures[n] = { map, normal, rough };
     tick();
@@ -173,4 +179,85 @@ export function surface(
     envMapIntensity: 0.4,
     ...extra,
   });
+}
+
+/**
+ * Which way a seat model faces (yaw, 0 = +z), found from its geometry: the tall
+ * backrest sits behind the seat, so "forward" points from the backrest to the centre.
+ */
+const facingCache = new WeakMap<Model, number>();
+export function facingYaw(model: Model): number {
+  const hit = facingCache.get(model);
+  if (hit !== undefined) return hit;
+  // The backrest is the tall part that spans the MIDDLE of the seat. End panels, armrests and
+  // decorative scrolls also rise high but sit at the sides, so they are excluded per axis:
+  //   along z: only vertices near the lateral centre in x; along x: only those near the centre in z.
+  const v = new THREE.Vector3();
+  const c = model.box.getCenter(new THREE.Vector3());
+  const sx = model.size.x, sz = model.size.z;
+  const yCut = model.box.min.y + model.size.y * 0.72;
+  let zSum = 0, zN = 0, xSum = 0, xN = 0;
+  for (const p of model.parts) {
+    const pos = p.geometry.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i += 2) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(p.matrix);
+      if (v.y < yCut) continue;
+      if (Math.abs(v.x - c.x) < sx * 0.3) { zSum += v.z - c.z; zN++; }
+      if (Math.abs(v.z - c.z) < sz * 0.3) { xSum += v.x - c.x; xN++; }
+    }
+  }
+  const zOff = zN ? zSum / zN / Math.max(sz, 0.01) : 0;   // normalised backrest offset along z
+  const xOff = xN ? xSum / xN / Math.max(sx, 0.01) : 0;   // ... and along x
+  let yaw = 0;
+  if (Math.abs(zOff) >= Math.abs(xOff) && Math.abs(zOff) > 0.03) yaw = zOff > 0 ? Math.PI : 0;  // backrest at +z -> faces -z
+  else if (Math.abs(xOff) > 0.03) yaw = xOff > 0 ? -Math.PI / 2 : Math.PI / 2;                    // backrest at +x -> faces -x
+  facingCache.set(model, yaw);
+  return yaw;
+}
+
+/**
+ * Seat geometry of a chair/sofa/bench in model space (scale 1): where the sitter's hips go.
+ *   fy     facing yaw of the model (see facingYaw)
+ *   seatH  height of the sitting surface above the model's base (front part, armrests excluded)
+ *   cx, cz centre of the footprint; width along the sitter's left-right; depth front-to-back
+ */
+export interface SeatGeom { fy: number; seatH: number; cx: number; cz: number; width: number; depth: number }
+const seatCache = new WeakMap<Model, SeatGeom>();
+export function seatGeom(model: Model): SeatGeom {
+  const hit = seatCache.get(model);
+  if (hit) return hit;
+  const fy = facingYaw(model);
+  const F = new THREE.Vector2(Math.sin(fy), Math.cos(fy));     // forward in model x/z
+  const Lt = new THREE.Vector2(Math.cos(fy), -Math.sin(fy));   // lateral
+  const v = new THREE.Vector3();
+  const pts: THREE.Vector3[] = [];
+  for (const p of model.parts) {
+    const pos = p.geometry.attributes.position as THREE.BufferAttribute;
+    const step = Math.max(1, Math.floor(pos.count / 6000));
+    for (let i = 0; i < pos.count; i += step) pts.push(v.fromBufferAttribute(pos, i).applyMatrix4(p.matrix).clone());
+  }
+  let fMin = Infinity, fMax = -Infinity, lMin = Infinity, lMax = -Infinity;
+  for (const q of pts) {
+    const f = q.x * F.x + q.z * F.y, l = q.x * Lt.x + q.z * Lt.y;
+    fMin = Math.min(fMin, f); fMax = Math.max(fMax, f); lMin = Math.min(lMin, l); lMax = Math.max(lMax, l);
+  }
+  const fC = (fMin + fMax) / 2, lC = (lMin + lMax) / 2;
+  const depth = fMax - fMin, width = lMax - lMin;
+  // sitting surface: the highest point in the front half, away from the armrests
+  let top = -Infinity;
+  for (const q of pts) {
+    const f = q.x * F.x + q.z * F.y - fC, l = q.x * Lt.x + q.z * Lt.y - lC;
+    if (f > -depth * 0.05 && f < depth * 0.42 && Math.abs(l) < width * 0.32) top = Math.max(top, q.y);
+  }
+  if (!isFinite(top)) top = model.box.min.y + model.size.y * 0.45;
+  const g: SeatGeom = {
+    fy,
+    seatH: top - model.box.min.y,
+    cx: F.x * fC + Lt.x * lC,
+    cz: F.y * fC + Lt.y * lC,
+    width,
+    depth,
+  };
+  seatCache.set(model, g);
+  return g;
 }

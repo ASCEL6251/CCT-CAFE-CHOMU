@@ -4,6 +4,7 @@ import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { buildWorld, type Pin } from './scene/world';
 import { loadAssets } from './scene/assets';
+import { createPeople } from './scene/people';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -18,7 +19,18 @@ const KEYS: [THREE.Vector3, THREE.Vector3][] = [
   [V(-3.4, 1.9, 14.5), V(4.2, 2.5, 0.5)], // hero: low three-quarter view, kitchen + walk fill the right of frame
   [V(0, 1.75, 13), V(0, 1.8, 0)], // arrival
   [V(-0.6, 1.75, 5.5), V(6.5, 1.7, 2.2)], // kitchen (look right)
+  [V(2.4, 3.0, 5.4), V(-8.4, 4.0, 3.8)], // vintage library (look left, both floors + roof in frame)
+  [V(-3.0, 1.7, 4.75), V(-9.5, 1.6, 4.75)], // at the open glass doors
+  [V(-6.5, 1.65, 5.7), V(-11.2, 1.45, 3.0)], // inside, along the glass-front bookcases
+  [V(-4.1, 1.7, 5.6), V(-3.0, 1.8, 9.5)], // back out through the doors, turning to the stairs
+  [V(-4.4, 1.75, 8.05), V(-9.8, 3.4, 8.05)], // foot of the timber side stair
+  [V(-10.0, 5.3, 8.05), V(-11.0, 5.1, 6.0)], // top of the stair, on the landing
+  [V(-10.6, 5.25, 6.3), V(-7.6, 4.3, 3.9)], // terrace: tables, benches, oil lamps (close view)
+  [V(-8.6, 4.85, 3.7), V(-2.0, 4.1, 1.6)], // seated at a bench, looking out over the plaza (between the columns)
+  [V(-4.6, 5.0, 3.4), V(1.0, 2.6, -4.0)], // lean out over the front railing
+  [V(-2.4, 2.4, 1.2), V(0, 1.6, -10)], // drift down to the garden walk
   [V(0, 1.75, -4), V(0, 1.7, -22)], // garden walk
+  [V(-1.0, 2.2, -6.2), V(-9.0, 1.3, -10.3)], // the CCT kitchen beside the dining hall (look left)
   [V(0.6, 1.75, -10.5), V(7.2, 1.0, -14)], // gazebos (look right)
   [V(-0.6, 1.75, -18), V(-10.5, 1.6, -18)], // chalk hall (look left)
   [V(0, 1.75, -33.5), V(0, 3.4, -44)], // gate
@@ -67,7 +79,7 @@ export async function startJourney(opts: {
   const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: low ? 0 : 4 });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), low ? 0.65 : 0.8, 0.5, 0.9);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), low ? 0.55 : 0.65, 0.45, 0.92);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   renderer.shadowMap.enabled = !low;
@@ -75,7 +87,7 @@ export async function startJourney(opts: {
 
   // ---------- day / night ----------
   const fog = scene.fog as THREE.FogExp2;
-  const NIGHT = { fog: new THREE.Color(0x0c1120), bg: new THREE.Color(0x05070d), exp: 1.45, bloom: low ? 0.65 : 0.8, density: 0.015 };
+  const NIGHT = { fog: new THREE.Color(0x0c1120), bg: new THREE.Color(0x05070d), exp: 1.45, bloom: low ? 0.55 : 0.65, density: 0.015 };
   const DAY = { fog: new THREE.Color(0xcddbeb), bg: new THREE.Color(0xb9d2ea), exp: 0.62, bloom: 0.06, density: 0.0026 };
   const day = { t: opts.mode === 'day' ? 1 : 0 };
   const applyDay = () => {
@@ -106,6 +118,9 @@ export async function startJourney(opts: {
   setShadows(day.t > 0.5);
   applyDay();
   renderer.compile(scene, camera);
+  // characters stream in after the scene is visible, so they never delay the first frame
+  let people: Awaited<ReturnType<typeof createPeople>> | null = null;
+  createPeople(scene, world.crowdSpecs, { low }).then((p) => (people = p)).catch((e) => console.warn('people failed to load', e));
 
   const posCurve = new THREE.CatmullRomCurve3(KEYS.map((k) => k[0]), false, 'centripetal');
   const tgtCurve = new THREE.CatmullRomCurve3(KEYS.map((k) => k[1]), false, 'centripetal');
@@ -217,6 +232,7 @@ export async function startJourney(opts: {
     }
 
     world.update(time);
+    people?.update(time, dt, camera.position);
     world.updateSkyLife(time, dt, camera.position);
     composer.render(dt);
 

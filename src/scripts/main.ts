@@ -207,7 +207,8 @@ function webglOK() {
 
 let journeyApi: { chapterScroll(i: number): number; setMode(m: Mode, instant?: boolean): Promise<void> } | null = null;
 const stage = $('#stage');
-const fallbackBg: Record<number, string> = { 0: 'entrance', 1: 'v-arrival', 2: 'v-container-kiosk', 3: 'garden-walk', 4: 'v-gazebo-sofa', 5: 'v-chalk-dining', 6: 'entrance', 7: 'lawn-pavilion', 8: 'bullock-cart', 9: 'lawn-pavilion', 10: 'lawn-wide', 11: 'v-tent-deck', 13: 'lawn-pavilion' };
+const SEGS = Number(getComputedStyle($('#journey')).getPropertyValue('--segs')) || 14;
+const fallbackBg: Record<number, string> = { 0: 'entrance', 1: 'v-arrival', 2: 'v-container-kiosk', 3: 'v-arrival', 13: 'garden-walk', 14: 'v-container-kiosk', 15: 'v-gazebo-sofa', 16: 'v-chalk-dining', 17: 'entrance', 18: 'lawn-pavilion', 19: 'bullock-cart', 20: 'lawn-pavilion', 21: 'lawn-wide', 22: 'v-tent-deck', 24: 'lawn-pavilion' };
 
 async function boot() {
   await Promise.race([
@@ -243,7 +244,7 @@ function bootFallback() {
   ScrollTrigger.create({
     trigger: '#journey', start: 'top top', end: 'bottom bottom',
     onUpdate: (s) => {
-      const i = Math.round(s.progress * 13);
+      const i = Math.round(s.progress * SEGS);
       railFill.style.transform = `scaleY(${s.progress})`;
       cue.classList.toggle('gone', s.progress > 0.015);
       if (fallbackBg[i]) stage.style.backgroundImage = `url(/media/${fallbackBg[i]}.webp)`;
@@ -257,10 +258,19 @@ railBtns.forEach((b) =>
   b.addEventListener('click', () => {
     const i = Number(b.dataset.goto);
     const j = $('#journey');
-    scrollTo(journeyApi ? journeyApi.chapterScroll(i) : j.offsetTop + (i / 13) * (j.offsetHeight - innerHeight));
+    scrollTo(journeyApi ? journeyApi.chapterScroll(i) : j.offsetTop + (i / SEGS) * (j.offsetHeight - innerHeight));
   }),
 );
 boot();
+
+// dev-only helper for checking each camera stop: __jump(i) lands on chapter i instantly
+if (import.meta.env.DEV) {
+  (window as any).__jump = (i: number) => {
+    const y = journeyApi ? journeyApi.chapterScroll(i) : 0;
+    if (lenis) lenis.scrollTo(y, { immediate: true, force: true });
+    else window.scrollTo(0, y);
+  };
+}
 
 // ---------------- day / night switch ----------------
 const dn = $('#daynight');
