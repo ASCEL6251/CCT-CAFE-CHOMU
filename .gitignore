@@ -22,3 +22,11 @@ pnpm-debug.log*
 
 # jetbrains setting folder
 .idea/
+
+# cloudflare / wrangler local state
+.wrangler/
+.dev.vars
+
+# local agent tooling (not part of the site)
+.agents/
+skills-lock.json

@@ -1,11 +1,388 @@
 ---
-import Welcome from '../components/Welcome.astro';
 import Layout from '../layouts/Layout.astro';
+import { cafe, chapters, menu, reviews, gallery, spaces } from '../data/cafe';
 
-// Welcome to Astro! Wondering what to do next? Check out the Astro documentation at https://docs.astro.build
-// Don't want to use any of this? Delete everything in this file, the `assets`, `components`, and `layouts` directories, and start fresh.
+const segs = chapters.length - 1;
+const railChapters = chapters
+  .map((c, i) => (c ? { i, label: c.kicker.replace(/^\d+ · /, ''), id: c.id } : null))
+  .filter(Boolean) as { i: number; label: string; id: string }[];
+const year = new Date().getFullYear();
+const navLinks = [
+  { href: '#journey', label: 'Walkthrough' },
+  { href: '#spaces', label: 'Spaces' },
+  { href: '#menu', label: 'Menu' },
+  { href: '#gallery', label: 'Gallery' },
+  { href: '#franchise', label: 'Franchise' },
+  { href: '#visit', label: 'Visit' },
+];
+const intro =
+  'CCT is a family garden cafe on the road into Chomu. It is part food street, part garden, part rooftop, and the lights stay on every hour of every day.';
+const marquee = ['Open 24 hours', 'Momos', 'Masala chai', 'Rooftop deck', 'Chomu, Rajasthan', 'Family tables', 'Cold coffee'];
 ---
 
 <Layout>
-	<Welcome />
+  <a class="skip" href="#spaces">Skip the walkthrough</a>
+
+  <!-- Loader: marble surface, shimmering wordmark, hairline progress (no click-to-enter) -->
+  <div class="loader marble" id="loader" aria-hidden="true">
+    <div class="wm-wrap">
+      <p class="wordmark">CCT</p>
+      <p class="wm-sub">Family Restro &amp; Cafe · Chomu</p>
+    </div>
+    <div class="hairline"><i id="loader-bar"></i></div>
+  </div>
+
+  <!-- Day / night transition, same language as the loader -->
+  <div class="daynight" id="daynight" aria-hidden="true">
+    <div class="wm-wrap">
+      <p class="wordmark">CCT</p>
+      <p class="dn-label"><span id="dn-word">Day</span> is loading</p>
+      <p class="dn-sub" id="dn-sub">Switching on the sun over Chomu</p>
+    </div>
+    <div class="hairline"><i id="dn-bar"></i></div>
+  </div>
+
+  <!-- Nav: compact floating pill -->
+  <header class="nav" id="nav">
+    <div class="nav-pill">
+      <a href="#top" class="brand" aria-label="CCT, back to top">
+        <svg viewBox="0 0 40 40" width="28" height="28" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="#18202e" stroke="#e9edf5" stroke-width="1.5"/><path d="M19 6h2v28h-2zM15 6h1v6h-1zM24 6h1v6h-1zM15 11h10v1.5H15z" fill="#f5f7fb"/><text x="11.5" y="25" font-size="9" fill="#f5f7fb" font-family="Georgia, serif" font-weight="700">C</text><text x="22.5" y="25" font-size="9" fill="#f5f7fb" font-family="Georgia, serif" font-weight="700">C</text></svg>
+        <b>CCT</b>
+      </a>
+      <nav aria-label="Primary" class="nav-links">
+        {navLinks.map((l) => <a href={l.href}>{l.label}</a>)}
+      </nav>
+      <button class="theme-btn" type="button" data-theme-toggle aria-label="Switch to day view">
+        <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
+        <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+      </button>
+      <a class="nav-call" href={cafe.phoneHref}>Call</a>
+      <button class="dots" type="button" id="menu-open" aria-label="Open menu" aria-expanded="false" aria-controls="sheet">
+        <i></i><i></i><i></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- Mobile full-screen menu -->
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Site menu" hidden>
+    <div class="sheet-top">
+      <span class="sheet-brand">CCT <em>Family Restro &amp; Cafe</em></span>
+      <button class="sheet-close" type="button" id="menu-close" aria-label="Close menu"><i></i><i></i></button>
+    </div>
+    <nav class="sheet-links" aria-label="Mobile">
+      {navLinks.map((l, i) => (
+        <a href={l.href}><small>{String(i + 1).padStart(2, '0')}</small><span>{l.label}</span></a>
+      ))}
+    </nav>
+    <div class="sheet-foot">
+      <div><small>Call</small><a href={cafe.phoneHref}>{cafe.phoneDisplay}</a></div>
+      <div><small>Hours</small><span class="live"><i></i> Open 24 hours</span></div>
+      <button class="sheet-theme" type="button" data-theme-toggle><span class="t-night">Switch to day</span><span class="t-day">Switch to night</span></button>
+    </div>
+  </div>
+
+  <main id="top">
+    <!-- ================= 3D SCROLL WALKTHROUGH (hero) ================= -->
+    <section id="journey" class="journey" style={`--segs:${segs}`} aria-label="Virtual walkthrough of the cafe">
+      <div class="stage" id="stage">
+        <canvas id="scene" aria-hidden="true"></canvas>
+        <div class="stage-shade" aria-hidden="true"></div>
+        <div class="pins" id="pins"></div>
+        <div class="chapters">
+          {chapters.map((c, i) => c && (
+            <article class={`chapter side-${c.side} ${c.id === 'hero' ? 'is-hero' : ''} ${c.id === 'finale' ? 'is-finale' : ''}`} data-i={i} aria-hidden={i === 0 ? 'false' : 'true'}>
+              {c.id === 'hero' ? (
+                <>
+                  <p class="chip">Chapter 01</p>
+                  <h1 class="hero-title">A garden cafe<br />that never sleeps</h1>
+                  <a class="know-more" href="#film"><span class="km-ring" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 7l8 5-8 5z" /></svg></span>Watch the real walk</a>
+                  <div class="hero-foot">
+                    <p class="hero-tag">CCT Family Restro &amp; Cafe.<br />Chomu, Rajasthan · open 24 hours.</p>
+                    <p class="hero-rate"><b>★ {cafe.rating}</b> {cafe.reviews} Google reviews</p>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p class="chip">{c.kicker.replace(/^(\d+) · /, 'Chapter $1 · ')}</p>
+                  <h2 class="title">{c.title}</h2>
+                  <p class="body">{c.body}</p>
+                  {c.facts && <ul class="facts">{c.facts.map((f) => <li>{f}</li>)}</ul>}
+                  {c.id === 'finale' && (
+                    <div class="cta-row">
+                      <a class="btn" href="#menu">See the menu</a>
+                      <a class="btn btn-ghost" href="#franchise">Franchise with CCT</a>
+                    </div>
+                  )}
+                </>
+              )}
+            </article>
+          ))}
+        </div>
+        <nav class="rail" aria-label="Walkthrough chapters">
+          <div class="rail-track"><i id="rail-fill"></i></div>
+          <ol>
+            {railChapters.map((r) => (
+              <li><button type="button" data-goto={r.i} aria-label={`Go to ${r.label}`}><span>{r.label}</span></button></li>
+            ))}
+          </ol>
+        </nav>
+        <div class="scroll-cue" id="scroll-cue" aria-hidden="true"><i><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></svg></i><span>Scroll to discover</span></div>
+        <p class="hint" id="hint" aria-hidden="true">Tap the glowing dots to see the real place</p>
+      </div>
+    </section>
+
+    <!-- ================= INTRO STATEMENT ================= -->
+    <section class="intro" aria-label="About CCT">
+      <div class="wrap intro-grid">
+        <p class="eyebrow">( About )</p>
+        <p class="intro-text" data-scrub-words>{intro}</p>
+        <div class="intro-meta">
+          <div><span class="num">{cafe.rating}</span><span>Google rating from {cafe.reviews} reviews</span></div>
+          <div><span class="num">24/7</span><span>Never closed, not even for festivals</span></div>
+          <div><span class="num">6</span><span>Places to sit, from the lawn to the roof</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SPACES ================= -->
+    <section id="spaces" class="spaces">
+      <div class="wrap spaces-grid">
+        <aside class="spaces-index">
+          <p class="eyebrow">( The spaces )</p>
+          <h2 class="display">Six places<br /><em>to pull up a chair</em></h2>
+          <ol class="spaces-list" id="spaces-list">
+            {spaces.map((s, i) => (
+              <li data-i={i}><span>{s.n}</span>{s.name}</li>
+            ))}
+          </ol>
+        </aside>
+        <div class="spaces-media">
+          {spaces.map((s, i) => (
+            <figure class="space" data-i={i}>
+              <div class="space-img"><img src={s.img} alt={s.alt} loading="lazy" decoding="async" /></div>
+              <figcaption>
+                <span class="space-n">{s.n}</span>
+                <h3>{s.name}</h3>
+                <p>{s.line}</p>
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= MENU: stacked cards ================= -->
+    <section id="menu" class="menu">
+      <div class="wrap">
+        <header class="menu-head">
+          <p class="eyebrow">( The menu )</p>
+          <h2 class="display">Comfort food,<br /><em>at any hour</em></h2>
+          <p class="menu-lede">Our guests' favourites, from momos to midnight shakes. The full menu and today's prices are at the counter, or a message away on WhatsApp.</p>
+        </header>
+        <div class="stack">
+          {menu.map((m, i) => (
+            <article class="menu-card" style={`--i:${i}`} data-card>
+              <div class="mc-left">
+                <span class="mc-no">Nº {String(i + 1).padStart(2, '0')}</span>
+                <h3>{m.cat}</h3>
+                <p>{m.note}</p>
+              </div>
+              <ul class="mc-items">
+                {m.items.map((it) => (
+                  <li><span>{it}</span><i aria-hidden="true"></i><small>Ask</small></li>
+                ))}
+              </ul>
+            </article>
+          ))}
+        </div>
+        <div class="menu-foot">
+          <a class="btn" href={cafe.whatsapp} target="_blank" rel="noopener">Order on WhatsApp</a>
+          <a class="link-arrow" href={cafe.phoneHref}>Or call {cafe.phoneDisplay}</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= FILM ================= -->
+    <section class="film" aria-label="Real footage of the cafe">
+      <div class="film-frame" id="film-frame">
+        <video id="reel-video" muted loop playsinline preload="none" poster="/media/walkthrough-poster.webp" aria-label="Sped-up walkthrough of the real cafe at night">
+          <source src="/media/walkthrough.mp4" type="video/mp4" />
+        </video>
+        <div class="film-cap">
+          <p class="eyebrow">( Not a render )</p>
+          <p class="film-title">The same walk, filmed one ordinary night.</p>
+          <span class="film-note">Real footage · 10× speed</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= GALLERY ================= -->
+    <section id="gallery" class="gallery">
+      <div class="gallery-pin">
+        <header class="wrap gallery-head">
+          <p class="eyebrow">( Gallery )</p>
+          <h2 class="display">Around <em>the garden</em></h2>
+          <p class="gallery-count"><span id="g-count">01</span> / {String(gallery.length).padStart(2, '0')}</p>
+        </header>
+        <div class="gallery-track" id="gallery-track">
+          {gallery.map((g, i) => (
+            <figure class={`g-item ${g.src.includes('umbrella') ? 'tall' : i % 3 === 1 ? 'wide' : ''}`}>
+              <button type="button" class="g-open" data-src={g.src} data-label={g.label} aria-label={`Open photo: ${g.label}`}>
+                <img src={g.src} alt={g.alt} loading="lazy" decoding="async" />
+              </button>
+              <figcaption><span>{String(i + 1).padStart(2, '0')}</span>{g.label}</figcaption>
+            </figure>
+          ))}
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= REVIEWS ================= -->
+    <section class="reviews" aria-label="Guest reviews">
+      <div class="wrap reviews-grid">
+        <div class="score">
+          <p class="eyebrow">( Guests say )</p>
+          <p class="score-num">{cafe.rating}</p>
+          <p class="score-stars" aria-hidden="true">★★★★<span>★</span></p>
+          <p class="score-sub">{cafe.reviews} reviews on Google</p>
+        </div>
+        <div class="quotes" id="quotes" aria-live="polite">
+          {reviews.map((r, i) => (
+            <figure class={`quote ${i === 0 ? 'on' : ''}`} data-q={i}>
+              <blockquote>“{r.text}”</blockquote>
+              <figcaption>{r.tag} · Google review, paraphrased</figcaption>
+            </figure>
+          ))}
+          <div class="q-ctrl">
+            <button type="button" id="q-prev" aria-label="Previous review">←</button>
+            <span class="q-bar"><i id="q-bar"></i></span>
+            <button type="button" id="q-next" aria-label="Next review">→</button>
+            <a class="link-arrow" href={cafe.mapsUrl} target="_blank" rel="noopener">All reviews</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= MARQUEE ================= -->
+    <div class="marquee" aria-hidden="true">
+      <div class="marquee-track" id="marquee">
+        {[0, 1].map(() => marquee.map((m) => <span>{m}<i>✳</i></span>))}
+      </div>
+    </div>
+
+    <!-- ================= FRANCHISE ================= -->
+    <section id="franchise" class="franchise">
+      <div class="wrap fr-grid">
+        <div class="fr-copy">
+          <p class="eyebrow">( Franchise )</p>
+          <h2 class="display">Bring the garden<br /><em>to your city</em></h2>
+          <p class="fr-lede">CCT is a format you can repeat: a lit gateway, a garden walk, family dining and a rooftop deck, all under one name people already photograph. We're looking for partners to open the next one.</p>
+          <ol class="fr-steps" id="fr-steps">
+            <li><span>01</span><div><b>Enquire</b><p>Tell us your city and the site you have in mind.</p></div></li>
+            <li><span>02</span><div><b>Site visit</b><p>We walk the plot with you and check footfall and frontage.</p></div></li>
+            <li><span>03</span><div><b>Design &amp; build</b><p>Gate, kiosk, glass kitchen, gazebos and deck, laid out to fit your land.</p></div></li>
+            <li><span>04</span><div><b>Launch</b><p>Menu, staff training and opening-week support from our team.</p></div></li>
+          </ol>
+        </div>
+        <form class="fr-form" id="fr-form" novalidate>
+          <p class="form-title">Start a conversation</p>
+          <label><span>Your name</span><input name="name" required autocomplete="name" /></label>
+          <label><span>City</span><input name="city" required autocomplete="address-level2" /></label>
+          <label><span>Phone</span><input name="phone" required inputmode="tel" autocomplete="tel" pattern="[0-9+ ]{10,15}" /></label>
+          <label><span>Investment range</span>
+            <select name="budget">
+              <option>₹15–25 lakh</option>
+              <option>₹25–50 lakh</option>
+              <option>₹50 lakh+</option>
+              <option>Not sure yet</option>
+            </select>
+          </label>
+          <label><span>Anything else</span><textarea name="msg" rows="2"></textarea></label>
+          <button class="btn btn-block" type="submit">Send on WhatsApp</button>
+          <p class="form-status" id="form-status" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+    <!-- ================= VISIT ================= -->
+    <section id="visit" class="visit">
+      <div class="wrap visit-grid">
+        <div class="visit-copy">
+          <p class="eyebrow">( Visit )</p>
+          <h2 class="display">Follow the<br /><em>glowing gate</em></h2>
+          <address class="addr">{cafe.address}</address>
+          <dl class="visit-list">
+            <div><dt>Hours</dt><dd><span class="live"><i></i> Open now</span>, 24 hours, every day</dd></div>
+            <div><dt>Phone</dt><dd><a href={cafe.phoneHref}>{cafe.phoneDisplay}</a></dd></div>
+            <div><dt>Plus code</dt><dd>{cafe.plusCode}</dd></div>
+            <div><dt>Access</dt><dd>{cafe.accessibility.join(', ')}</dd></div>
+            <div><dt>Services</dt><dd>{cafe.services.join(', ')}</dd></div>
+          </dl>
+          <div class="visit-cta">
+            <a class="btn" href={cafe.mapsUrl} target="_blank" rel="noopener">Get directions</a>
+            <a class="link-arrow" href={cafe.whatsapp} target="_blank" rel="noopener">WhatsApp us</a>
+          </div>
+        </div>
+        <div class="map-frame" id="map-frame" data-src={cafe.mapsEmbed}>
+          <img src="/media/lawn-pavilion.webp" alt="" loading="lazy" />
+          <button type="button" class="map-load" id="map-load"><span class="map-pin" aria-hidden="true"></span>Load the map</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================= FOOTER ================= -->
+  <footer class="footer" id="footer">
+    <div class="wrap footer-top">
+      <p class="footer-call">Hungry at 2 a.m.?<br /><em>We're open.</em></p>
+      <div class="footer-actions">
+        <a class="btn" href={cafe.phoneHref}>{cafe.phoneDisplay}</a>
+        <a class="link-arrow" href={cafe.whatsapp} target="_blank" rel="noopener">WhatsApp</a>
+      </div>
+    </div>
+    <div class="wrap footer-grid">
+      <div class="f-col">
+        <h4>Visit</h4>
+        <p>{cafe.address}</p>
+        <p class="live-row"><span class="live"><i></i> Open now</span><span class="clock" id="clock">--:--</span><small>IST</small></p>
+      </div>
+      <div class="f-col">
+        <h4>Explore</h4>
+        <ul>{navLinks.map((l) => <li><a href={l.href}>{l.label}</a></li>)}</ul>
+      </div>
+      <div class="f-col">
+        <h4>Hours</h4>
+        <ul class="hours">
+          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <li data-day={d}><span>{d}</span><span>00:00 to 24:00</span></li>)}
+        </ul>
+      </div>
+      <div class="f-col">
+        <h4>Elsewhere</h4>
+        <ul>
+          <li><a href={cafe.mapsUrl} target="_blank" rel="noopener">Google Maps ↗</a></li>
+          <li><a href={cafe.whatsapp} target="_blank" rel="noopener">WhatsApp ↗</a></li>
+          <li><a href="#franchise">Franchise enquiries</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-sign" aria-hidden="true">
+      <span class="f-cct" id="f-cct"><b>C</b><b>C</b><b>T</b></span>
+    </div>
+    <div class="wrap footer-base">
+      <p>© {year} {cafe.name}, Chomu</p>
+      <p class="f-script">Family Restro &amp; Cafe</p>
+      <button type="button" class="to-top" id="to-top">Back to the gate ↑</button>
+    </div>
+  </footer>
+
+  <!-- Lightbox -->
+  <dialog class="lightbox" id="lightbox" aria-label="Photo viewer">
+    <form method="dialog"><button class="lb-close" aria-label="Close">✕</button></form>
+    <img id="lb-img" alt="" />
+    <div class="lb-cap"><h3 id="lb-title"></h3><p id="lb-text"></p></div>
+  </dialog>
+
+  <script>
+    import './../scripts/main';
+  </script>
 </Layout>

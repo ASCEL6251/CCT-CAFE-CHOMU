@@ -1,0 +1,19 @@
+# Cloudflare static-asset caching rules (copied into dist/ by the build).
+
+# Fingerprinted JS/CSS/fonts from Astro: safe to cache forever.
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# 3D models, textures, sky and photos change rarely: cache for a week,
+# then revalidate in the background so updates still roll out.
+/3d/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=86400
+
+/media/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=86400
+
+# Basic hardening for every page.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()

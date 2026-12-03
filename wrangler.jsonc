@@ -1,0 +1,15 @@
+{
+  // Cloudflare Workers config: serves the static Astro build (no server code).
+  // Docs: https://developers.cloudflare.com/workers/static-assets/
+  "name": "cct-cafe",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    // `npm run build` writes the site here
+    "directory": "./dist",
+    // unknown paths fall back to the home page instead of a bare 404
+    "not_found_handling": "single-page-application"
+  },
+  "observability": {
+    "enabled": true
+  }
+}

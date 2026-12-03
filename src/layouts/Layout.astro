@@ -1,23 +1,65 @@
-<!doctype html>
-<html lang="en">
-	<head>
-		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width" />
-		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-		<link rel="icon" href="/favicon.ico" />
-		<meta name="generator" content={Astro.generator} />
-		<title>Astro Basics</title>
-	</head>
-	<body>
-		<slot />
-	</body>
-</html>
+---
+import '@fontsource-variable/fraunces';
+import '@fontsource-variable/inter';
+import '@fontsource/lobster';
+import '../styles/global.css';
+import { cafe } from '../data/cafe';
 
-<style>
-	html,
-	body {
-		margin: 0;
-		width: 100%;
-		height: 100%;
-	}
-</style>
+interface Props {
+  title?: string;
+  description?: string;
+}
+const {
+  title = `${cafe.name} · Chomu, Rajasthan | Open 24 Hours`,
+  description = `Walk through ${cafe.name} in 3D: fairy-lit garden walk, chalk-art dining hall, open lawn and rooftop tent deck. ${cafe.address}. Rated ${cafe.rating} on Google.`,
+} = Astro.props;
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'Restaurant',
+  name: cafe.name,
+  alternateName: cafe.mapsName,
+  address: {
+    '@type': 'PostalAddress',
+    streetAddress: 'Near KNB Place, Harota',
+    addressLocality: 'Chomu',
+    addressRegion: 'Rajasthan',
+    postalCode: '303702',
+    addressCountry: 'IN',
+  },
+  geo: { '@type': 'GeoCoordinates', latitude: cafe.lat, longitude: cafe.lng },
+  telephone: cafe.phoneDisplay,
+  openingHours: 'Mo-Su 00:00-24:00',
+  servesCuisine: ['Chinese', 'Fast food', 'Cafe', 'Indian'],
+  aggregateRating: { '@type': 'AggregateRating', ratingValue: cafe.rating, reviewCount: cafe.reviews },
+  hasMap: cafe.mapsUrl,
+};
+---
+
+<!doctype html>
+<html lang="en" data-theme="night">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b0a09" />
+    <script is:inline>
+      try { var t = localStorage.getItem('cct-theme'); if (t === 'day' || t === 'night') document.documentElement.dataset.theme = t; } catch (e) {}
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Marcellus&family=Marcellus+SC&family=Manrope:wght@400;500;600;700&display=swap" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content="/media/entrance.webp" />
+    <meta property="og:type" content="website" />
+    <link rel="preload" as="image" href="/media/entrance.webp" fetchpriority="low" />
+    <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+    <meta name="generator" content={Astro.generator} />
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>
