@@ -27,11 +27,12 @@ The repo already contains everything Cloudflare needs:
 | `wrangler.jsonc` | Worker name `cct-cafe`, serves `./dist` as static assets |
 | `public/_headers` | Cache and security headers (copied into `dist/`) |
 | `.node-version` | Build image uses Node 24 (Astro needs ≥ 22.23.4) |
+| `package.json` | `wrangler` pinned as a devDependency, so the deploy step uses a known version |
 
 ### One-time setup in the Cloudflare dashboard
 
 1. Go to **Workers & Pages → Create → Workers → Import a repository**.
-2. Connect GitHub and pick **`Sujoymoulick/CCT-CAFE-Prototype`**.
+2. Connect GitHub (your account) and pick **`ASCEL6251/CCT-CAFE-CHOMU`**.
 3. Use these build settings:
    - **Project / Worker name:** `cct-cafe` (must match `name` in `wrangler.jsonc`)
    - **Production branch:** `main`
