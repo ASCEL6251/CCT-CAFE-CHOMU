@@ -1,1 +1,250 @@
-{"asset":{"generator":"Khronos glTF Blender I/O v5.1.20","version":"2.0"},"extensionsUsed":["KHR_materials_specular"],"scene":0,"scenes":[{"name":"Scene","nodes":[0]}],"nodes":[{"mesh":0,"name":"ceramic_pot"}],"materials":[{"doubleSided":true,"extensions":{"KHR_materials_specular":{"specularColorFactor":[2,2,2]}},"name":"ceramic_pot","normalTexture":{"index":0},"pbrMetallicRoughness":{"baseColorTexture":{"index":1},"metallicRoughnessTexture":{"index":2}}}],"meshes":[{"name":"PRL_CERAMIC_POT_COMBINED","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],"textures":[{"sampler":0,"source":0},{"sampler":0,"source":1},{"sampler":0,"source":2}],"images":[{"mimeType":"image/webp","name":"ceramic_pot_nor_gl","uri":"ceramic_pot_nor_gl_1k.webp"},{"mimeType":"image/webp","name":"ceramic_pot_diff","uri":"ceramic_pot_diff_1k.webp"},{"mimeType":"image/webp","name":"ceramic_pot_metal-ceramic_pot_rough","uri":"ceramic_pot_arm_1k.webp"}],"accessors":[{"bufferView":0,"componentType":5126,"count":2075,"max":[0.32812511920928955,0.3707836866378784,0.2512340545654297],"min":[-0.3281251788139343,-0.0008817671332508326,-0.2505183219909668],"type":"VEC3"},{"bufferView":1,"componentType":5126,"count":2075,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":2075,"type":"VEC2"},{"bufferView":3,"componentType":5123,"count":10776,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteLength":24900,"byteOffset":0,"target":34962},{"buffer":0,"byteLength":24900,"byteOffset":24900,"target":34962},{"buffer":0,"byteLength":16600,"byteOffset":49800,"target":34962},{"buffer":0,"byteLength":21552,"byteOffset":66400,"target":34963}],"samplers":[{"magFilter":9729,"minFilter":9987}],"buffers":[{"byteLength":87952,"uri":"ceramic_pot.bin"}]}
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 10776,
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5120,
+      "count": 2075,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 1
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 2075,
+      "max": [
+        32767,
+        18558,
+        25055
+      ],
+      "min": [
+        -32767,
+        -18558,
+        -25055
+      ],
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 2
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 2075,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 3
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 1,
+      "byteOffset": 0,
+      "byteLength": 21552,
+      "target": 34963,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 0,
+          "byteLength": 4292,
+          "mode": "TRIANGLES",
+          "byteStride": 2,
+          "count": 10776
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 21552,
+      "byteLength": 8300,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 4292,
+          "byteLength": 3941,
+          "mode": "ATTRIBUTES",
+          "filter": "OCTAHEDRAL",
+          "byteStride": 4,
+          "count": 2075
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 29852,
+      "byteLength": 16600,
+      "target": 34962,
+      "byteStride": 8,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 8236,
+          "byteLength": 10362,
+          "mode": "ATTRIBUTES",
+          "byteStride": 8,
+          "count": 2075
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 46452,
+      "byteLength": 8300,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 18600,
+          "byteLength": 5980,
+          "mode": "ATTRIBUTES",
+          "byteStride": 4,
+          "count": 2075
+        }
+      }
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "ceramic_pot_nor_gl",
+      "mimeType": "image/webp",
+      "uri": "ceramic_pot_nor_gl_1k.webp"
+    },
+    {
+      "name": "ceramic_pot_diff",
+      "mimeType": "image/webp",
+      "uri": "ceramic_pot_diff_1k.webp"
+    },
+    {
+      "name": "ceramic_pot_metal-ceramic_pot_rough",
+      "mimeType": "image/webp",
+      "uri": "ceramic_pot_arm_1k.webp"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "ceramic_pot.bin",
+      "byteLength": 24580
+    },
+    {
+      "byteLength": 54752,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "fallback": true
+        }
+      }
+    }
+  ],
+  "materials": [
+    {
+      "name": "ceramic_pot",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      },
+      "extensions": {
+        "KHR_materials_specular": {
+          "specularColorFactor": [
+            2,
+            2,
+            2
+          ]
+        }
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "PRL_CERAMIC_POT_COMBINED",
+      "primitives": [
+        {
+          "attributes": {
+            "NORMAL": 1,
+            "POSITION": 2,
+            "TEXCOORD_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "ceramic_pot",
+      "translation": [
+        -2.9802322387695312e-8,
+        0.1849509597523138,
+        0.0003578662872314453
+      ],
+      "scale": [
+        0.32812514901161194,
+        0.32812514901161194,
+        0.32812514901161194
+      ],
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0,
+  "extensionsUsed": [
+    "EXT_meshopt_compression",
+    "KHR_materials_specular",
+    "KHR_mesh_quantization"
+  ],
+  "extensionsRequired": [
+    "EXT_meshopt_compression",
+    "KHR_mesh_quantization"
+  ]
+}

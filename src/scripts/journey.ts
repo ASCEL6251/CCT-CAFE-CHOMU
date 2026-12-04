@@ -70,8 +70,10 @@ export async function startJourney(opts: {
   // soft and cheap, so phones now render near-native (up to 2x) and only fall back when frames run long.
   // The floor stays at ~1x CSS pixels so the image never turns to mush.
   const maxPr = Math.min(dpr, weak ? 1.5 : 2);
-  const minPr = Math.min(maxPr, weak ? 0.9 : coarse ? 1.15 : 1);
-  let pr = maxPr;
+  const minPr = Math.min(maxPr, weak ? 0.9 : coarse ? 1.1 : 1);
+  // phones start one notch below the ceiling and climb only if frames have headroom,
+  // so the first seconds (shader warm-up, people streaming in) never stutter
+  let pr = coarse ? Math.min(maxPr, 1.5) : maxPr;
 
   // the composer renders into its own target, so the canvas itself needs no MSAA, depth or stencil
   const renderer = new THREE.WebGLRenderer({ canvas: opts.canvas, antialias: false, stencil: false, depth: false, powerPreference: 'high-performance' });
@@ -109,7 +111,8 @@ export async function startJourney(opts: {
   // MSAA almost for free, so phones get 4x too (only when half-float targets can be multisampled).
   const ext = renderer.extensions;
   const canMsaa = ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float');
-  const samples = !canMsaa ? 0 : weak ? 2 : 4;
+  // phones render at 1.5-2x already, where 2x MSAA is enough and saves memory bandwidth
+  const samples = !canMsaa ? 0 : weak || coarse ? 2 : 4;
   const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
@@ -161,7 +164,7 @@ export async function startJourney(opts: {
   // so their arrival never freezes a frame mid-scroll
   let people: Awaited<ReturnType<typeof createPeople>> | null = null;
   const crowdGroup = new THREE.Group();
-  createPeople(crowdGroup, world.crowdSpecs, { low })
+  createPeople(crowdGroup, world.crowdSpecs, { low: low || coarse })
     .then(async (p) => {
       sharpen(crowdGroup);
       try { await renderer.compileAsync(crowdGroup, camera, scene); } catch {}
@@ -208,7 +211,7 @@ export async function startJourney(opts: {
     if (++sinceChange < 45) return;
     let next = pr;
     if (ftAvg > 24 && pr > minPr) next = Math.max(minPr, pr - 0.15);
-    else if (ftAvg < 15 && pr < maxPr && sinceChange > 240) next = Math.min(maxPr, pr + 0.1);
+    else if (ftAvg < 15 && pr < maxPr && sinceChange > 180) next = Math.min(maxPr, pr + 0.25);
     if (next !== pr) {
       pr = Math.round(next * 100) / 100;
       sinceChange = 0;
@@ -288,6 +291,7 @@ export async function startJourney(opts: {
   const lastCamPos = new THREE.Vector3(Infinity, 0, 0);
   const lastCamTgt = new THREE.Vector3();
   let shadowTick = 0;
+  let frameNo = 0;
 
   const frame = () => {
     const rawDt = clock.getDelta();
@@ -355,7 +359,10 @@ export async function startJourney(opts: {
     frustum.setFromProjectionMatrix(projView);
 
     world.update(time);
-    people?.update(time, dt, camera.position, frustum);
+    // phones re-solve the characters' poses at half rate: small, slow motions read the same,
+    // and it halves the biggest per-frame CPU cost
+    if (!coarse || (frameNo & 1) === 0) people?.update(time, coarse ? dt * 2 : dt, camera.position, frustum);
+    frameNo++;
     world.updateSkyLife(time, dt, camera.position);
     composer.render(dt);
 

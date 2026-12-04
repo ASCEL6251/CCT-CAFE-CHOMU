@@ -1,1 +1,364 @@
-{"asset":{"generator":"Khronos glTF Blender I/O v1.6.16","version":"2.0"},"scene":0,"scenes":[{"name":"Scene","nodes":[0,1]}],"nodes":[{"mesh":0,"name":"round_wooden_table_01"},{"mesh":1,"name":"round_wooden_table_01_bolts"}],"materials":[{"doubleSided":true,"name":"round_wooden_table_01","normalTexture":{"index":0},"pbrMetallicRoughness":{"baseColorTexture":{"index":1},"metallicRoughnessTexture":{"index":2}}}],"meshes":[{"name":"Cylinder","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]},{"name":"Cylinder.007","primitives":[{"attributes":{"POSITION":4,"NORMAL":5,"TEXCOORD_0":6},"indices":7,"material":0}]}],"textures":[{"sampler":0,"source":0},{"sampler":0,"source":1},{"sampler":0,"source":2}],"images":[{"mimeType":"image/webp","name":"round_wooden_table_01_nor_gl","uri":"round_wooden_table_01_nor_gl_1k.webp"},{"mimeType":"image/webp","name":"round_wooden_table_01_diff","uri":"round_wooden_table_01_diff_1k.webp"},{"mimeType":"image/webp","name":"round_wooden_table_01_metal-round_wooden_table_01_rough","uri":"round_wooden_table_01_arm_1k.webp"}],"accessors":[{"bufferView":0,"componentType":5126,"count":5148,"max":[0.6996744871139526,1.003702998161316,0.6996744871139526],"min":[-0.6996744871139526,-0.0013183951377868652,-0.6996744275093079],"type":"VEC3"},{"bufferView":1,"componentType":5126,"count":5148,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":5148,"type":"VEC2"},{"bufferView":3,"componentType":5123,"count":23784,"type":"SCALAR"},{"bufferView":4,"componentType":5126,"count":816,"max":[0.1680731177330017,0.9358263611793518,0.13143043220043182],"min":[-0.13578639924526215,0.9201406836509705,-0.1460239589214325],"type":"VEC3"},{"bufferView":5,"componentType":5126,"count":816,"type":"VEC3"},{"bufferView":6,"componentType":5126,"count":816,"type":"VEC2"},{"bufferView":7,"componentType":5123,"count":2136,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteLength":61776,"byteOffset":0},{"buffer":0,"byteLength":61776,"byteOffset":61776},{"buffer":0,"byteLength":41184,"byteOffset":123552},{"buffer":0,"byteLength":47568,"byteOffset":164736},{"buffer":0,"byteLength":9792,"byteOffset":212304},{"buffer":0,"byteLength":9792,"byteOffset":222096},{"buffer":0,"byteLength":6528,"byteOffset":231888},{"buffer":0,"byteLength":4272,"byteOffset":238416}],"samplers":[{"magFilter":9729,"minFilter":9987}],"buffers":[{"byteLength":242688,"uri":"round_wooden_table_01.bin"}]}
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 23784,
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5120,
+      "count": 5148,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 1
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 2136,
+      "normalized": false,
+      "byteOffset": 47568,
+      "bufferView": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5120,
+      "count": 816,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 2
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 5148,
+      "max": [
+        32767,
+        23534,
+        32767
+      ],
+      "min": [
+        -32767,
+        -23534,
+        -32767
+      ],
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 3
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 5148,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 4
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 816,
+      "max": [
+        32767,
+        1692,
+        29919
+      ],
+      "min": [
+        -32767,
+        -1692,
+        -29919
+      ],
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 5
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 816,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 6
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 1,
+      "byteOffset": 0,
+      "byteLength": 51840,
+      "target": 34963,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 0,
+          "byteLength": 9536,
+          "mode": "TRIANGLES",
+          "byteStride": 2,
+          "count": 25920
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 51840,
+      "byteLength": 20592,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 9536,
+          "byteLength": 9660,
+          "mode": "ATTRIBUTES",
+          "filter": "OCTAHEDRAL",
+          "byteStride": 4,
+          "count": 5148
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 72432,
+      "byteLength": 3264,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 19196,
+          "byteLength": 782,
+          "mode": "ATTRIBUTES",
+          "filter": "OCTAHEDRAL",
+          "byteStride": 4,
+          "count": 816
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 75696,
+      "byteLength": 41184,
+      "target": 34962,
+      "byteStride": 8,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 19980,
+          "byteLength": 23617,
+          "mode": "ATTRIBUTES",
+          "byteStride": 8,
+          "count": 5148
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 116880,
+      "byteLength": 20592,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 43600,
+          "byteLength": 14835,
+          "mode": "ATTRIBUTES",
+          "byteStride": 4,
+          "count": 5148
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 137472,
+      "byteLength": 6528,
+      "target": 34962,
+      "byteStride": 8,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 58436,
+          "byteLength": 3196,
+          "mode": "ATTRIBUTES",
+          "byteStride": 8,
+          "count": 816
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 144000,
+      "byteLength": 3264,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 61632,
+          "byteLength": 2207,
+          "mode": "ATTRIBUTES",
+          "byteStride": 4,
+          "count": 816
+        }
+      }
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "round_wooden_table_01_nor_gl",
+      "mimeType": "image/webp",
+      "uri": "round_wooden_table_01_nor_gl_1k.webp"
+    },
+    {
+      "name": "round_wooden_table_01_diff",
+      "mimeType": "image/webp",
+      "uri": "round_wooden_table_01_diff_1k.webp"
+    },
+    {
+      "name": "round_wooden_table_01_metal-round_wooden_table_01_rough",
+      "mimeType": "image/webp",
+      "uri": "round_wooden_table_01_arm_1k.webp"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "round_wooden_table_01.bin",
+      "byteLength": 63840
+    },
+    {
+      "byteLength": 147264,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "fallback": true
+        }
+      }
+    }
+  ],
+  "materials": [
+    {
+      "name": "round_wooden_table_01",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Cylinder",
+      "primitives": [
+        {
+          "attributes": {
+            "NORMAL": 1,
+            "POSITION": 4,
+            "TEXCOORD_0": 5
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    },
+    {
+      "name": "Cylinder.007",
+      "primitives": [
+        {
+          "attributes": {
+            "NORMAL": 3,
+            "POSITION": 6,
+            "TEXCOORD_0": 7
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 2
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "round_wooden_table_01",
+      "translation": [
+        0,
+        0.5011923015117645,
+        2.9802322387695312e-8
+      ],
+      "scale": [
+        0.6996744871139526,
+        0.6996744871139526,
+        0.6996744871139526
+      ],
+      "mesh": 0
+    },
+    {
+      "name": "round_wooden_table_01_bolts",
+      "translation": [
+        0.01614335924386978,
+        0.9279835224151611,
+        -0.007296763360500336
+      ],
+      "scale": [
+        0.15192975848913193,
+        0.15192975848913193,
+        0.15192975848913193
+      ],
+      "mesh": 1
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0,
+        1
+      ]
+    }
+  ],
+  "scene": 0,
+  "extensionsUsed": [
+    "EXT_meshopt_compression",
+    "KHR_mesh_quantization"
+  ],
+  "extensionsRequired": [
+    "EXT_meshopt_compression",
+    "KHR_mesh_quantization"
+  ]
+}

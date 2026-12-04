@@ -1,1 +1,241 @@
-{"asset":{"generator":"Khronos glTF Blender I/O v4.0.44","version":"2.0"},"scene":0,"scenes":[{"name":"Scene","nodes":[0]}],"nodes":[{"mesh":0,"name":"painted_wooden_sofa"}],"materials":[{"doubleSided":true,"name":"painted_wooden_sofa","normalTexture":{"index":0},"pbrMetallicRoughness":{"baseColorTexture":{"index":1},"metallicFactor":0,"metallicRoughnessTexture":{"index":2}}}],"meshes":[{"name":"sofa.012","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],"textures":[{"sampler":0,"source":0},{"sampler":0,"source":1},{"sampler":0,"source":2}],"images":[{"mimeType":"image/webp","name":"painted_wooden_sofa_nor_gl","uri":"painted_wooden_sofa_nor_gl_1k.webp"},{"mimeType":"image/webp","name":"painted_wooden_sofa_diff","uri":"painted_wooden_sofa_diff_1k.webp"},{"mimeType":"image/webp","name":"painted_wooden_sofa_rough","uri":"painted_wooden_sofa_arm_1k.webp"}],"accessors":[{"bufferView":0,"componentType":5126,"count":4750,"max":[1.2258553504943848,1.2810335159301758,0.37223193049430847],"min":[-1.2258553504943848,0,-0.41508427262306213],"type":"VEC3"},{"bufferView":1,"componentType":5126,"count":4750,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":4750,"type":"VEC2"},{"bufferView":3,"componentType":5123,"count":17478,"type":"SCALAR"}],"bufferViews":[{"buffer":0,"byteLength":57000,"byteOffset":0,"target":34962},{"buffer":0,"byteLength":57000,"byteOffset":57000,"target":34962},{"buffer":0,"byteLength":38000,"byteOffset":114000,"target":34962},{"buffer":0,"byteLength":34956,"byteOffset":152000,"target":34963}],"samplers":[{"magFilter":9729,"minFilter":9987}],"buffers":[{"byteLength":186956,"uri":"painted_wooden_sofa.bin"}]}
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 17478,
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5120,
+      "count": 4750,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 1
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 4750,
+      "max": [
+        32767,
+        17122,
+        10521
+      ],
+      "min": [
+        -32767,
+        -17122,
+        -10521
+      ],
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 2
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 4750,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 3
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 1,
+      "byteOffset": 0,
+      "byteLength": 34956,
+      "target": 34963,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 0,
+          "byteLength": 6355,
+          "mode": "TRIANGLES",
+          "byteStride": 2,
+          "count": 17478
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 34956,
+      "byteLength": 19000,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 6356,
+          "byteLength": 7697,
+          "mode": "ATTRIBUTES",
+          "filter": "OCTAHEDRAL",
+          "byteStride": 4,
+          "count": 4750
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 53956,
+      "byteLength": 38000,
+      "target": 34962,
+      "byteStride": 8,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 14056,
+          "byteLength": 19240,
+          "mode": "ATTRIBUTES",
+          "byteStride": 8,
+          "count": 4750
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 91956,
+      "byteLength": 19000,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 33296,
+          "byteLength": 13520,
+          "mode": "ATTRIBUTES",
+          "byteStride": 4,
+          "count": 4750
+        }
+      }
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "painted_wooden_sofa_nor_gl",
+      "mimeType": "image/webp",
+      "uri": "painted_wooden_sofa_nor_gl_1k.webp"
+    },
+    {
+      "name": "painted_wooden_sofa_diff",
+      "mimeType": "image/webp",
+      "uri": "painted_wooden_sofa_diff_1k.webp"
+    },
+    {
+      "name": "painted_wooden_sofa_rough",
+      "mimeType": "image/webp",
+      "uri": "painted_wooden_sofa_arm_1k.webp"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "painted_wooden_sofa.bin",
+      "byteLength": 46816
+    },
+    {
+      "byteLength": 110956,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "fallback": true
+        }
+      }
+    }
+  ],
+  "materials": [
+    {
+      "name": "painted_wooden_sofa",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "sofa.012",
+      "primitives": [
+        {
+          "attributes": {
+            "NORMAL": 1,
+            "POSITION": 2,
+            "TEXCOORD_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "painted_wooden_sofa",
+      "translation": [
+        0,
+        0.6405167579650879,
+        -0.02142617106437683
+      ],
+      "scale": [
+        1.2258553504943848,
+        1.2258553504943848,
+        1.2258553504943848
+      ],
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0,
+  "extensionsUsed": [
+    "EXT_meshopt_compression",
+    "KHR_mesh_quantization"
+  ],
+  "extensionsRequired": [
+    "EXT_meshopt_compression",
+    "KHR_mesh_quantization"
+  ]
+}

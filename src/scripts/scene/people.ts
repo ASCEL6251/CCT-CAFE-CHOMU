@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { PersonSpec, Act } from './crowd';
 
 const BASE = '/3d/people';
@@ -29,6 +30,7 @@ export async function createPeople(parent: THREE.Object3D, specs: PersonSpec[], 
   const rnd = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
   const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
   const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder); // characters ship meshopt-compressed
   const [woman, man] = await Promise.all(['Michelle.glb', 'readyplayer.me.glb'].map((f) => loader.loadAsync(`${BASE}/${f}`)));
 
   const propMat = (c: number) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 });

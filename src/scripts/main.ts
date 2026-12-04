@@ -261,6 +261,9 @@ const stage = $('#stage');
 const SEGS = Number(getComputedStyle($('#journey')).getPropertyValue('--segs')) || 14;
 const fallbackBg: Record<number, string> = { 0: 'entrance', 1: 'v-arrival', 2: 'v-container-kiosk', 3: 'v-arrival', 16: 'garden-walk', 17: 'v-container-kiosk', 18: 'v-gazebo-sofa', 19: 'v-chalk-dining', 20: 'entrance', 21: 'lawn-pavilion', 22: 'bullock-cart', 23: 'lawn-pavilion', 24: 'lawn-wide', 25: 'v-tent-deck', 27: 'lawn-pavilion' };
 
+// start downloading the 3D engine + scene code right away, in parallel with the fonts
+const journeyMod = webglOK() ? import('./journey') : null;
+journeyMod?.catch(() => {});
 async function boot() {
   await Promise.race([
     Promise.all([document.fonts.load('96px Lobster'), document.fonts.load('800 96px "Fraunces Variable"')]),
@@ -268,7 +271,7 @@ async function boot() {
   ]);
   if (!webglOK()) return bootFallback();
   try {
-    const { startJourney } = await import('./journey');
+    const { startJourney } = await (journeyMod ?? import('./journey'));
     journeyApi = await startJourney({
       canvas: $<HTMLCanvasElement>('#scene'),
       journey: $('#journey'),
