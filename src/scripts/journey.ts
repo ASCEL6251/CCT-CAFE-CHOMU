@@ -333,8 +333,8 @@ export async function startJourney(opts: {
       const h = firstHit(pv.set(x + ox, fy + 2.0, z + oz), DOWN, 2.3);
       if (!h || Math.abs(h.point.y - fy) > 0.06) return false; // table, rail, picket top, step edge
     }
-    for (const hgt of [0.25, 0.75, 1.35]) {
-      for (const d of RING) if (firstHit(pv.set(x, fy + hgt, z), d, 0.3)) return false;
+    for (const hgt of [0.2, 0.5, 0.85, 1.3]) {
+      for (const d of RING) if (firstHit(pv.set(x, fy + hgt, z), d, 0.36)) return false;
     }
     return true;
   };
@@ -355,9 +355,14 @@ export async function startJourney(opts: {
   });
 
   // measured once per device: the result is cached, so a returning visitor skips it entirely
+  // the key covers where every solid is, so moving a table or bench invalidates old routes
   let sig = grid.size * 31 + bigSolids.length;
+  for (const list of [bigSolids, ...grid.values()]) for (const o of list) {
+    const e = o.matrixWorld.elements;
+    sig = (sig * 31 + Math.round(e[12] * 50) * 3 + Math.round(e[13] * 50) * 5 + Math.round(e[14] * 50) * 7) | 0;
+  }
   for (let i = 0; i <= N; i += 50) sig = (sig * 33 + Math.round(pathPts[i].x * 100) * 7 + Math.round(pathPts[i].z * 100)) | 0;
-  const CACHE_KEY = `cct-route-v2-${sig}`;
+  const CACHE_KEY = `cct-route-v3-${sig}`;
   const cached = (() => {
     try {
       const raw = localStorage.getItem(CACHE_KEY);
@@ -482,6 +487,8 @@ export async function startJourney(opts: {
   let gY = NaN;
   const gPrev = V(NaN, 0, 0);
   const gTmp = V(0, 0, 0);
+  const gPos = V(NaN, 0, 0);
+  const gStep = V(0, 0, 0);
   let gSpeedAvg = 0;
   /** where he greets from: a few steps in front of the hero camera, slightly right of centre */
   const greetSpot = (() => {
@@ -538,14 +545,24 @@ export async function startJourney(opts: {
     spots.set(ci, found);
     return found;
   };
+  // work out every chapter's presenting spot now, behind the loader, so stopping never hitches
+  {
+    for (let ci = 1; ci <= SEG; ci++) { presentSpot(ci); if (ci % 4 === 0) await idle(); }
+  }
   let restW = 0;
   const gRest = V(0, 0, 0);
   const placeGuide = (u: number, dt: number, time: number, camPos: THREE.Vector3, lookAt: THREE.Vector3, introT: number) => {
     if (!guide) return;
-    const ci = idxAtU(u);
-    const gi = routeIdx(ci);
-    gTmp.copy(route[gi]);
-    gTmp.y = floorY[gi];
+    // continuous position along the route (no snapping from sample to sample)
+    const cf = THREE.MathUtils.clamp(u, 0, 1) * N;
+    const c0 = Math.floor(cf), c1 = Math.min(N, c0 + 1);
+    const want = pathDist[c0] + (pathDist[c1] - pathDist[c0]) * (cf - c0) + LEAD;
+    let g1 = idxAtDist(want);
+    let g0 = Math.max(0, g1 - 1);
+    let gf = pathDist[g1] > pathDist[g0] ? THREE.MathUtils.clamp((want - pathDist[g0]) / (pathDist[g1] - pathDist[g0]), 0, 1) : 0;
+    if (isNaN(floorY[g0]) || isNaN(floorY[g1])) { g1 = routeIdx(c0); g0 = g1; gf = 0; }
+    gTmp.copy(route[g0]).lerp(route[g1], gf);
+    gTmp.y = floorY[g0] + (floorY[g1] - floorY[g0]) * gf;
     // at the hero he stands facing you; the first scroll steps him onto the route
     const w = 1 - THREE.MathUtils.smoothstep(u * SEG, 0.02, 0.45);
     if (w > 0) gTmp.lerp(greetSpot, w);
@@ -575,11 +592,22 @@ export async function startJourney(opts: {
     if (spot) gRest.copy(spot);
     restW += ((spot ? 1 : 0) - restW) * Math.min(1, dt * 1.6);
     if (restW > 0.001) gTmp.lerp(gRest, THREE.MathUtils.smootherstep(restW, 0, 1));
+    // glide toward the target: soaks up small jumps (scroll flicks, detours) at a walking pace
+    if (isNaN(gPos.x) || gPos.distanceTo(gTmp) > 6) gPos.copy(gTmp);
+    else {
+      gStep.copy(gTmp).sub(gPos).multiplyScalar(1 - Math.exp(-dt * 9));
+      const maxStep = 3.2 * dt;
+      const hl = Math.hypot(gStep.x, gStep.z);
+      if (hl > maxStep) { gStep.x *= maxStep / hl; gStep.z *= maxStep / hl; }
+      gPos.add(gStep);
+      if (gOnStair) gPos.y = gTmp.y;
+    }
+    gTmp.copy(gPos);
     // motion -> heading, speed and stride (distance-driven, so the feet never slide)
     if (isNaN(gPrev.x)) gPrev.copy(gTmp);
     const dx = gTmp.x - gPrev.x, dz = gTmp.z - gPrev.z;
     const moved = Math.hypot(dx, dz);
-    if (moved > 1e-4) gst.heading = Math.atan2(dx, dz);
+    if (moved > 0.004 && gSpeedAvg > 0.08) gst.heading = Math.atan2(dx, dz);
     gSpeedAvg += (moved / Math.max(dt, 1e-3) - gSpeedAvg) * Math.min(1, dt * 6);
     // stride: one full cycle (two steps) per ~1.4 m on the flat; on stairs, one step per tread
     const rise = gTmp.y - gPrev.y;
@@ -593,7 +621,9 @@ export async function startJourney(opts: {
     gst.pos.copy(gTmp);
     gst.pos.y = gY;
     gst.speed = gSpeedAvg;
-    gst.mode = gSpeedAvg > 0.12 ? 'walk' : (u * SEG < 0.5 || introT < 1) ? 'greet' : 'present';
+    // hysteresis so he doesn't flicker between walking and standing at low speed
+    const walking = gst.mode === 'walk' ? gSpeedAvg > 0.08 : gSpeedAvg > 0.2;
+    gst.mode = walking ? 'walk' : (u * SEG < 0.5 || introT < 1) ? 'greet' : 'present';
     gst.look.copy(camPos);
     gst.point.copy(lookAt);
     guide.update(gst, time, dt);

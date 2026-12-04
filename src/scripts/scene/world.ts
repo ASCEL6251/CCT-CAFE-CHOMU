@@ -838,7 +838,8 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     const benchB = new ModelBatch(A.models.painted_wooden_bench);
     const lampB = new ModelBatch(A.models.vintage_oil_lamp);
     const leather = [0x5a1f1b, 0x7a2b22, 0x2f4a33, 0x1f3550, 0x6b4a1e];
-    for (const tz of [rz0 + 1.3, rz1 - 1.3]) {
+    // the first set sits well back from the stair head (under the first lamp) so the landing stays clear
+    for (const tz of [RZ - 2, rz1 - 1.3]) {
       rectTable(RX + 0.2, DECK, tz, 1.5, 0.75, Math.PI / 2);
       placeSeat(benchB, A.models.painted_wooden_bench, RX + 0.2 - 0.72, DECK, tz, Math.PI / 2, 1, 2, ['chai', 'talk', 'eat'], 0.55);
       placeSeat(benchB, A.models.painted_wooden_bench, RX + 0.2 + 0.72, DECK, tz, -Math.PI / 2, 1, 2, ['chai', 'read', 'talk'], 0.55);
@@ -904,32 +905,44 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     inst(beamMats, whitePaint);
     bridgeBal.build(root);
     bridgePost.build(root);
-    // timber stair with railings, from the roof lounge down toward the garden walk
+    // timber stair with railings, from the roof lounge down toward the garden walk: closed risers,
+    // nosed treads, deep stringers, a turned baluster on every step, capped newels with lanterns,
+    // mid-span posts under it and a brick landing pad at the foot
     {
       const steps = 14, run = 0.3, rise = DECK / steps;
       const span = (steps - 1) * run;
+      const footZ = rz0 - steps * run;                     // front edge of the first tread
+      const treadZ = (k: number) => rz0 - (steps - k + 0.5) * run;
       for (let k = 1; k <= steps; k++) {
-        const z = rz0 - (steps - k + 0.5) * run;
-        RB2.warm.add(SX, k * rise - 0.04, z, 1.1, 0.07, run + 0.02);
+        const z = treadZ(k);
+        RB2.warm.add(SX, k * rise - 0.025, z - 0.02, 1.12, 0.05, run + 0.04);            // tread with nosing
+        RB2.dark.add(SX, (k - 0.5) * rise - 0.02, z - run / 2 + 0.02, 1.06, rise - 0.04, 0.03); // riser
       }
       stairs.push({ o: new THREE.Vector3(SX, 0, rz0 - (steps - 0.5) * run), d: new THREE.Vector3(0, 0, 1), run, rise, steps, half: 0.55 });
       const ang = Math.atan2(DECK - rise, span);           // rises toward +z (the roof)
       const midZ = rz0 - run / 2 - span / 2, midY = (rise + DECK) / 2;
       const sLen = Math.hypot(span, DECK - rise) + 0.5;
-      for (const dx of [-0.58, 0.58]) {
-        const st = mesh(box, woodDark, SX + dx, midY - 0.14, midZ, 0.07, 0.28, sLen);
+      for (const dx of [-0.6, 0.6]) {
+        const st = mesh(box, woodDark, SX + dx, midY - 0.16, midZ, 0.09, 0.36, sLen);       // stringer
         st.rotation.x = -ang;
-        const hr = mesh(box, woodWarm, SX + dx, midY + 0.86, midZ, 0.08, 0.07, sLen - 0.3);
+        const hr = mesh(box, woodWarm, SX + dx, midY + 0.9, midZ, 0.09, 0.08, sLen - 0.3);  // handrail
         hr.rotation.x = -ang;
-        RB2.dark.add(SX + dx, 0.55, rz0 - steps * run - 0.1, 0.1, 1.1, 0.1);     // newel at the foot
-        RB2.dark.add(SX + dx, DECK + 0.55, rz0 - 0.05, 0.1, 1.1, 0.1);           // newel at the head
-        for (let k = 2; k <= steps; k += 2) {
-          const z = rz0 - (steps - k + 0.5) * run;
-          RB2.bal.add(SX + dx, k * rise + 0.43, z, 0.045, 0.86, 0.045);
+        const sub = mesh(box, woodDark, SX + dx, midY + 0.84, midZ, 0.05, 0.05, sLen - 0.3); // sub-rail
+        sub.rotation.x = -ang;
+        // newels: foot and head, square with a cap
+        for (const [ny, nz] of [[0, footZ - 0.08], [DECK, rz0 - 0.05]] as const) {
+          RB2.dark.add(SX + dx, ny + 0.6, nz, 0.14, 1.2, 0.14);
+          RB2.warm.add(SX + dx, ny + 1.22, nz, 0.19, 0.05, 0.19);
+          glows.add(SX + dx, ny + 1.32, nz, 0xffcf8a, 0.6, false);
         }
+        for (let k = 1; k <= steps; k++) RB2.bal.add(SX + dx, k * rise + 0.42, treadZ(k), 0.045, 0.84, 0.045);
+        // posts under the middle of the flight
+        const pk = Math.round(steps / 2);
+        RB2.dark.add(SX + dx * 0.85, (pk * rise - 0.3) / 2, treadZ(pk), 0.12, pk * rise - 0.3, 0.12);
       }
-      glows.add(SX - 0.58, 1.2, rz0 - steps * run - 0.1, 0xffcf8a, 0.6, false);
-      glows.add(SX + 0.58, 1.2, rz0 - steps * run - 0.1, 0xffcf8a, 0.6, false);
+      // brick landing pad at the foot
+      const pad = mesh(box, surface(X.square_brick_paving, 0.8, 0.5, { roughness: 0.9 }), SX, 0.03, footZ - 0.55, 1.7, 0.06, 1.1);
+      pad.receiveShadow = true;
     }
 
     Object.values(RB2).forEach((b) => b.build(root));
