@@ -246,6 +246,21 @@ const hideLoader = () => {
     .to(loader, { autoAlpha: 0, duration: 0.5, ease: 'power1.out', onComplete: () => loader.remove() })
     .to(v, { p: 0, duration: reduced ? 0.01 : 2.4, ease: 'power2.inOut', onUpdate: () => veil.set(v.p) }, 0.2);
   showChapter(0);
+  // once the hero has settled, quietly fetch + decode the page's photos one by one in idle time,
+  // so nothing downloads or decodes in the middle of the walk later
+  setTimeout(() => {
+    const urls = [...new Set([...document.querySelectorAll<HTMLImageElement>('img[loading="lazy"]')].map((i) => i.currentSrc || i.src).filter(Boolean))];
+    const ric = (window as any).requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200));
+    const next = () => {
+      const u = urls.shift();
+      if (!u) return;
+      const im = new Image();
+      im.decoding = 'async';
+      im.src = u;
+      im.decode().catch(() => {}).finally(() => ric(next, { timeout: 2000 }));
+    };
+    ric(next, { timeout: 2000 });
+  }, 6000);
 };
 function webglOK() {
   try {

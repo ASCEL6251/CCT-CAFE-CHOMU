@@ -95,7 +95,7 @@ export async function startJourney(opts: {
     // until the Sketchfab host model is in place, a restyled stand-in plays the part
     .catch(() => createGuide(guideGroup, '/3d-v2/people/readyplayer.me.glb', { restyle: true }))
     .catch((e) => { console.warn('host failed to load', e); return null; });
-  const assets = await loadAssets(renderer, (a, b) => opts.onLoad?.(a / b));
+  const assets = await loadAssets(renderer, (a, b) => opts.onLoad?.(0.7 * (a / b)));
   scene.environment = assets.env;
   scene.environmentIntensity = 0.35;
   const world = buildWorld(scene, { pixelRatio: pr, low, assets });
@@ -218,19 +218,6 @@ export async function startJourney(opts: {
   uploadTextures(scene);
   if (scene.environment) renderer.initTexture(scene.environment);
   try { await renderer.compileAsync(scene, camera); } catch { renderer.compile(scene, camera); }
-  // draw the scene once from viewpoints spread along the whole walk (plus the intro crane):
-  // uploads every vertex/instance buffer and builds any shader variant compile() missed
-  {
-    const views: [THREE.Vector3, THREE.Vector3][] = [...KEYS.filter((_, i) => i % 3 === 0), KEYS[KEYS.length - 1]];
-    for (const [p, t] of views) {
-      camera.position.copy(p);
-      camera.lookAt(t);
-      camera.updateMatrixWorld();
-      composer.render(0);
-      await idle(); // yield so the loader bar and the page stay responsive
-    }
-    renderer.shadowMap.needsUpdate = true;
-  }
   // ---------- the host's route: the camera's own path, measured and put on the floor ----------
   // He walks LEAD metres ahead of the visitor along the path the camera takes, with his feet on
   // whatever floor is under him. Every route point is checked once, here, against the real geometry:
@@ -548,6 +535,43 @@ export async function startJourney(opts: {
   // work out every chapter's presenting spot now, behind the loader, so stopping never hitches
   {
     for (let ci = 1; ci <= SEG; ci++) { presentSpot(ci); if (ci % 4 === 0) await idle(); }
+  }
+  // ---------- full rehearsal behind the loader ----------
+  // Play the whole walk once, hidden: draw the scene from ~55 viewpoints spread evenly along the
+  // path (every chapter and the stretches between), with the host in place. Every buffer, texture
+  // and shader variant the walk will ever need is on the GPU before the visitor sees a frame, so
+  // the first pass through each part of the cafe is as smooth as the second.
+  {
+    const VIEWS = SEG * 2;
+    const p = V(0, 0, 0), t = V(0, 0, 0);
+    const heroFwd0 = KEYS[0][1].clone().sub(KEYS[0][0]).setY(0).normalize();
+    const shots: [THREE.Vector3, THREE.Vector3][] = [[KEYS[0][0].clone().addScaledVector(heroFwd0, -4.5), KEYS[0][1].clone()]];
+    for (let k = 0; k <= VIEWS; k++) {
+      posCurve.getPoint(k / VIEWS, p);
+      tgtCurve.getPoint(k / VIEWS, t);
+      shots.push([p.clone(), t.clone()]);
+    }
+    for (let k = 0; k < shots.length; k++) {
+      const [sp, stg] = shots[k];
+      camera.position.copy(sp);
+      camera.lookAt(stg);
+      camera.updateMatrixWorld();
+      if (guide) {
+        const gi = routeIdx(Math.min(N, Math.round((Math.max(0, k - 1) / VIEWS) * N)));
+        gst.pos.set(route[gi].x, floorY[gi], route[gi].z);
+        gst.look.copy(sp); gst.point.copy(stg);
+        gst.mode = k % 2 ? 'walk' : 'present';
+        gst.speed = k % 2 ? 1.2 : 0;
+        guide.update(gst, k * 0.37, 1 / 60);
+      }
+      world.update(k * 0.37);
+      composer.render(1 / 60);
+      opts.onLoad?.(0.7 + 0.3 * ((k + 1) / shots.length));
+      if (k % 2 === 1) await idle(); // yield so the loader bar and the page stay responsive
+    }
+    renderer.shadowMap.needsUpdate = true;
+    gst.mode = 'greet'; gst.speed = 0;
+    guide?.reset();
   }
   let restW = 0;
   const gRest = V(0, 0, 0);

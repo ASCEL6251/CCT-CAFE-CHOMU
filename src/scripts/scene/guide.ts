@@ -128,6 +128,8 @@ export async function createGuide(parent: THREE.Object3D, url: string, opts: { h
 
   return {
     object: root,
+    /** forget facing and pose blending (after the hidden warm-up rehearsal) */
+    reset() { yawInit = false; walkW = 0; greetW = 1; presentW = 0; },
     update(st: GuideState, time: number, dt: number) {
       // ---- where he faces: travel direction while walking, the visitor otherwise ----
       const toCam = Math.atan2(st.look.x - st.pos.x, st.look.z - st.pos.z);
