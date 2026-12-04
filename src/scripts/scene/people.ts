@@ -11,7 +11,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { PersonSpec, Act } from './crowd';
 
-const BASE = '/3d/people';
+const BASE = '/3d-v2/people';
 const TOPS = [0x2e5a88, 0xb23a48, 0xe9e2d0, 0x3f6b4a, 0xd98a2b, 0x6b4c9a, 0x22324a, 0xc9b28a, 0x8c2f39, 0x4f8fa8, 0xd8c3a5, 0x556b2f, 0x9a6b4a, 0x2b2b2b];
 const BOTTOMS = [0x1f2633, 0x3b3f4a, 0x5a4632, 0x2c3e50, 0x6b6257, 0x24324a, 0x8a7a62, 0x1b1b1b];
 const SKIN = [0.62, 0.7, 0.78, 0.85, 0.92];

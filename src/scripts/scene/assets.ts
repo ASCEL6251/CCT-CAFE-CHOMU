@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
-const BASE = '/3d';
+const BASE = '/3d-v2'; // bump the folder when assets change, so week-long caches never mix old and new files
 
 export type ModelName =
   | 'WoodenTable_02' | 'painted_wooden_chair_02' | 'plastic_monobloc_chair_01' | 'sofa_02'

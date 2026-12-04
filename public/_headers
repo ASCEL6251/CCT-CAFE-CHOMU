@@ -6,7 +6,7 @@
 
 # 3D models, textures, sky and photos change rarely: cache for a week,
 # then revalidate in the background so updates still roll out.
-/3d/*
+/3d-v2/*
   Cache-Control: public, max-age=604800, stale-while-revalidate=86400
 
 /media/*
