@@ -192,16 +192,26 @@ export async function createPeople(parent: THREE.Object3D, specs: PersonSpec[], 
 
         // ---- legs ----
         if (sp.pose === 'sit') {
+          // How a real person sits: the shin hangs (nearly) straight down with the sole flat on the
+          // floor, and the THIGH takes up the difference: on a low bench the knees rise above the
+          // hips, on a high stool they slope down. Only when that would need an unnatural knee lift
+          // does the foot move forward, so legs never stick out flat under the table.
+          const floor = sp.floor ?? sp.y - 0.45;
+          const ankle = floor + 0.085;
           for (const sd of [1, -1]) {
             const L = sd > 0 ? 'Left' : 'Right';
-            aim(r, B[`${L}UpLeg`], B[`${L}Leg`], V(sd * 0.08, -0.12, 1));
-            // shin hangs down to the floor; if the seat is low, the foot slides forward instead of
-            // sinking through the floor (ankle ~8 cm above it)
-            const knee = B[`${L}Leg`]?.getWorldPosition(va);
-            const floor = sp.floor ?? sp.y - 0.45;
-            const drop = knee ? knee.y - (floor + 0.08) : r.shin;
-            const dy = Math.min(1, Math.max(0.25, drop / r.shin));
-            aim(r, B[`${L}Leg`], B[`${L}Foot`], V(sd * 0.02, -dy, Math.sqrt(1 - dy * dy) + 0.06));
+            const up = B[`${L}UpLeg`], kn = B[`${L}Leg`], ft = B[`${L}Foot`];
+            if (!up || !kn || !ft) continue;
+            const hip = up.getWorldPosition(vb.set(0, 0, 0)).clone();
+            const thigh = hip.distanceTo(kn.getWorldPosition(va));
+            // knee height that lets the shin hang vertically, limited to a comfortable range
+            const want = ankle + r.shin * 0.985;
+            const ty = THREE.MathUtils.clamp((want - hip.y) / thigh, -0.35, 0.42);
+            aim(r, up, kn, V(sd * 0.1, ty, Math.sqrt(1 - ty * ty)));
+            const knee = kn.getWorldPosition(va);
+            const dy = THREE.MathUtils.clamp((knee.y - ankle) / r.shin, 0.55, 1);
+            // a touch of forward slant reads more relaxed than a perfectly vertical shin
+            aim(r, kn, ft, V(sd * 0.03, -dy, Math.sqrt(1 - dy * dy) + 0.08));
           }
           turn(r, B.Spine, X, 0.06);
         } else if (moving) {

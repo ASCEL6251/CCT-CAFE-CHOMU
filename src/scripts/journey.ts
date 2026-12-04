@@ -59,15 +59,23 @@ export async function startJourney(opts: {
   mode?: 'day' | 'night';
 }) {
   const coarse = matchMedia('(pointer: coarse)').matches;
-  const low = coarse || (navigator.hardwareConcurrency ?? 8) <= 4;
-  // pixel budget: the scene is soft (fog, bloom, grain), so retina-level 2x is wasted GPU time.
-  // maxPr is the ceiling; the adaptive loop below lowers the live ratio when frames run long.
-  const maxPr = Math.min(window.devicePixelRatio || 1, low ? 1 : 1.5);
-  const minPr = Math.min(maxPr, low ? 0.6 : 0.75);
+  const cores = navigator.hardwareConcurrency ?? 8;
+  const mem = (navigator as any).deviceMemory as number | undefined;
+  // "weak" = genuinely low-end hardware. Modern phones are NOT weak: they get the full world,
+  // just without real-time shadows, so they don't look like a cut-down version.
+  const weak = cores <= 4 || (mem !== undefined && mem <= 3);
+  const low = weak;
+  const dpr = window.devicePixelRatio || 1;
+  // pixel budget. Phones have 2-3x screens: rendering at 1x there is what made the scene look
+  // soft and cheap, so phones now render near-native (up to 2x) and only fall back when frames run long.
+  // The floor stays at ~1x CSS pixels so the image never turns to mush.
+  const maxPr = Math.min(dpr, weak ? 1.5 : 2);
+  const minPr = Math.min(maxPr, weak ? 0.9 : coarse ? 1.15 : 1);
   let pr = maxPr;
 
   // the composer renders into its own target, so the canvas itself needs no MSAA, depth or stencil
   const renderer = new THREE.WebGLRenderer({ canvas: opts.canvas, antialias: false, stencil: false, depth: false, powerPreference: 'high-performance' });
+  const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   renderer.setPixelRatio(pr);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -82,15 +90,34 @@ export async function startJourney(opts: {
   scene.environment = assets.env;
   scene.environmentIntensity = 0.35;
   const world = buildWorld(scene, { pixelRatio: pr, low, assets });
+  // crisp textures at grazing angles (floors, walls, the walk): full anisotropic filtering everywhere
+  const sharpen = (root: THREE.Object3D) =>
+    root.traverse((o) => {
+      const mats = (o as THREE.Mesh).material;
+      if (!mats) return;
+      (Array.isArray(mats) ? mats : [mats]).forEach((m: any) => {
+        for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap']) {
+          const t = m[k] as THREE.Texture | undefined;
+          if (t && t.anisotropy < maxAniso) { t.anisotropy = maxAniso; t.needsUpdate = true; }
+        }
+      });
+    });
+  sharpen(scene);
 
   // post-processing: half-res bloom makes every bulb, sign and fairy light glow like the real place
-  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: low ? 0 : 2 });
+  // MSAA on the HDR target: smooth edges on rails, chairs and roof lines. Tile-based phone GPUs resolve
+  // MSAA almost for free, so phones get 4x too (only when half-float targets can be multisampled).
+  const ext = renderer.extensions;
+  const canMsaa = ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float');
+  const samples = !canMsaa ? 0 : weak ? 2 : 4;
+  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), low ? 0.55 : 0.65, 0.45, 0.92);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
-  renderer.shadowMap.enabled = !low;
+  const shadowsOK = !weak && !coarse;
+  renderer.shadowMap.enabled = shadowsOK;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   // the sun follows the camera, so re-render its shadow map only when the view actually moved
   renderer.shadowMap.autoUpdate = false;
@@ -124,7 +151,7 @@ export async function startJourney(opts: {
     pm.dispose();
   };
   const setShadows = (on: boolean) => {
-    world.sun.castShadow = on && !low;
+    world.sun.castShadow = on && shadowsOK;
   };
   setShadows(day.t > 0.5);
   applyDay();
@@ -136,6 +163,7 @@ export async function startJourney(opts: {
   const crowdGroup = new THREE.Group();
   createPeople(crowdGroup, world.crowdSpecs, { low })
     .then(async (p) => {
+      sharpen(crowdGroup);
       try { await renderer.compileAsync(crowdGroup, camera, scene); } catch {}
       scene.add(crowdGroup);
       people = p;
@@ -155,7 +183,9 @@ export async function startJourney(opts: {
     renderer.setSize(w, h, false);
     composer?.setPixelRatio(pr);
     composer?.setSize(w, h);
-    bloom?.resolution.set(w / 2, h / 2);
+    // bloom is a soft glow: compute it at CSS-pixel scale whatever the render scale, so going
+    // sharper on a 3x phone doesn't multiply the blur cost
+    bloom?.setSize(w, h);
     camera.aspect = w / h;
     // wider FOV on portrait screens so the scene still reads
     camera.fov = w / h < 0.8 ? 74 : 62;
@@ -236,9 +266,17 @@ export async function startJourney(opts: {
   let visible = true;
   new IntersectionObserver(([e]) => (visible = e.isIntersecting), { rootMargin: '100px' }).observe(opts.journey);
 
+  // hero reveal: a slow crane-down from above the plaza onto the hero view. It starts as the loader's
+  // smoke veil opens (it used to run out underneath the veil, so nobody saw it), and the first scroll
+  // hands control straight to the walkthrough instead of fighting it.
   const intro = { t: opts.reducedMotion ? 1 : 0 };
-  if (!opts.reducedMotion) gsap.to(intro, { t: 1, duration: 2.6, ease: 'power3.out', delay: 0.15 });
-  const introFrom = V(0, 9, 38);
+  let introTween: gsap.core.Tween | null = null;
+  const startIntro = () => {
+    if (opts.reducedMotion) return;
+    introTween = gsap.to(intro, { t: 1, duration: 3.4, ease: 'expo.out', delay: 0.85 });
+  };
+  const introFrom = V(-1.5, 11, 36);
+  const introLookFrom = V(1.5, 1.5, 0);
 
   const clock = new THREE.Clock();
   let lastChapter = -1;
@@ -280,7 +318,11 @@ export async function startJourney(opts: {
     if (pos.y < 6) pos.y += Math.sin(time * 7) * Math.min(speed, 1) * 0.035;
 
     // intro fly-in
-    if (intro.t < 1) pos.lerp(introFrom, 1 - intro.t);
+    if (intro.t < 1) {
+      if (target > 0.002 && introTween && introTween.isActive()) { introTween.timeScale(3); introTween = null; }
+      pos.lerp(introFrom, 1 - intro.t);
+      tgt.lerp(introLookFrom, (1 - intro.t) * 0.6);
+    }
 
     look.x += (look.tx - look.x) * (1 - Math.exp(-dt * 3));
     look.y += (look.ty - look.y) * (1 - Math.exp(-dt * 3));
@@ -339,6 +381,7 @@ export async function startJourney(opts: {
     if (first) {
       first = false;
       opts.onReady();
+      startIntro();
     }
   };
   // render on the same ticker as Lenis + ScrollTrigger: scroll is read and drawn in one frame,

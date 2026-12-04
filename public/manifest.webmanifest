@@ -1,0 +1,14 @@
+{
+  "name": "CCT Family Restro & Cafe",
+  "short_name": "CCT Cafe",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "portrait",
+  "background_color": "#05070d",
+  "theme_color": "#0b0a09",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

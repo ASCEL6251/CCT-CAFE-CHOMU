@@ -40,7 +40,12 @@ const jsonLd = {
 <html lang="en" data-theme="night">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="CCT Cafe" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#0b0a09" />
     <script is:inline>
       try { var t = localStorage.getItem('cct-theme'); if (t === 'day' || t === 'night') document.documentElement.dataset.theme = t; } catch (e) {}

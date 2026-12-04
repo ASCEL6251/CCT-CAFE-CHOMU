@@ -114,7 +114,7 @@ p { margin: 0; }
 .dn-sub { font-size: 0.85rem; opacity: 0.7; letter-spacing: 0.04em; }
 
 /* ---------------- nav: compact pill ---------------- */
-.nav { position: fixed; top: 14px; left: 0; right: 0; z-index: 100; display: flex; justify-content: center; pointer-events: none; transition: transform 0.6s var(--ease); }
+.nav { position: fixed; top: calc(14px + env(safe-area-inset-top)); left: 0; right: 0; z-index: 100; display: flex; justify-content: center; pointer-events: none; transition: transform 0.6s var(--ease); }
 .nav.hide { transform: translateY(-140%); }
 .nav-pill {
   pointer-events: auto; display: flex; align-items: center; gap: 4px; padding: 5px;
@@ -132,6 +132,13 @@ p { margin: 0; }
 .theme-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
 .theme-btn .i-moon { fill: currentColor; stroke: none; }
 [data-theme='night'] .theme-btn .i-moon, [data-theme='day'] .theme-btn .i-sun { display: none; }
+.fs-btn { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; cursor: pointer; color: var(--ink); transition: background 0.3s, transform 0.4s var(--ease); }
+.fs-btn:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); transform: scale(1.08); }
+.fs-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.fs-btn .i-exit, .is-fullscreen .fs-btn .i-enter { display: none; }
+.is-fullscreen .fs-btn .i-exit { display: block; }
+.fs-toast { position: fixed; left: 50%; top: calc(76px + env(safe-area-inset-top)); z-index: 120; margin: 0; width: max-content; max-width: calc(100% - 32px); transform: translate(-50%, -8px); padding: 10px 16px; border-radius: 14px; font-size: 0.82rem; line-height: 1.4; text-align: center; color: var(--ink); background: color-mix(in srgb, var(--bg) 88%, transparent); border: 1px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.5); opacity: 0; pointer-events: none; transition: opacity 0.35s, transform 0.35s var(--ease); }
+.fs-toast.show { opacity: 1; transform: translate(-50%, 0); }
 .nav-call { height: 36px; display: inline-flex; align-items: center; padding: 0 16px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 0.84rem; text-decoration: none; }
 .dots { display: none; width: 36px; height: 36px; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--ink) 8%, transparent); cursor: pointer; place-content: center; gap: 3px; }
 .dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--ink); display: block; }
@@ -165,7 +172,10 @@ p { margin: 0; }
 
 /* ---------------- journey (hero walkthrough) ---------------- */
 .journey { position: relative; height: calc(var(--segs) * var(--seg) + 100vh); }
-.stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; background: #05070d center/cover no-repeat; }
+/* the 3D stage covers the LARGE viewport, so when the phone's URL bar slides away there is no gap
+   under the scene and the canvas never has to resize mid-scroll. --ui-gap lifts the HUD so it stays
+   inside the visible area while the bar is showing. */
+.stage { position: sticky; top: 0; height: 100vh; height: 100lvh; --ui-gap: calc(100lvh - 100svh); overflow: hidden; background: #05070d center/cover no-repeat; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .stage.no-webgl canvas { display: none; }
 .stage-shade { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 45%, rgba(3, 4, 8, 0.55) 100%), linear-gradient(to bottom, rgba(3, 4, 8, 0.45), transparent 22%, transparent 70%, rgba(3, 4, 8, 0.6)); transition: opacity 0.8s; }
@@ -177,7 +187,10 @@ p { margin: 0; }
   animation: grain 1.2s steps(6) infinite; }
 @keyframes grain { 0% { transform: translate(0, 0); } 33% { transform: translate(-4%, 3%); } 66% { transform: translate(3%, -2%); } 100% { transform: translate(-2%, 4%); } }
 
-.chapters { position: absolute; inset: 0; pointer-events: none; color: #f6efe3; }
+.chapters { position: absolute; inset: 0 0 var(--ui-gap, 0px); pointer-events: none; color: #f6efe3; }
+.stage .scroll-cue, .stage .hint { margin-bottom: var(--ui-gap, 0px); }
+.stage .rail { margin-top: calc(var(--ui-gap, 0px) / -2); }
+.is-fullscreen .stage { --ui-gap: 0px; }
 .chapter { position: absolute; top: 50%; transform: translateY(-50%); width: min(460px, 100% - 48px); visibility: hidden; }
 .chapter.active { visibility: visible; pointer-events: auto; }
 .chapter > * { opacity: 0; }

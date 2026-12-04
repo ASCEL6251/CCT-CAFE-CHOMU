@@ -56,12 +56,18 @@ const marquee = ['Open 24 hours', 'Momos', 'Masala chai', 'Rooftop deck', 'Chomu
         <svg class="i-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
         <svg class="i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
       </button>
+      <button class="fs-btn" type="button" id="fs-btn" aria-label="Enter full screen" aria-pressed="false" title="Full screen">
+        <svg class="i-enter" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+        <svg class="i-exit" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
+      </button>
       <a class="nav-call" href={cafe.phoneHref}>Call</a>
       <button class="dots" type="button" id="menu-open" aria-label="Open menu" aria-expanded="false" aria-controls="sheet">
         <i></i><i></i><i></i>
       </button>
     </div>
   </header>
+
+  <p class="fs-toast" id="fs-toast" role="status" aria-live="polite"></p>
 
   <!-- Mobile full-screen menu -->
   <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Site menu" hidden>

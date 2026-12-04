@@ -4,6 +4,9 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { createVeil, type VeilTheme } from './veil';
 
 gsap.registerPlugin(ScrollTrigger);
+// phones: the URL bar sliding in/out changes the viewport height on every scroll direction change.
+// Re-measuring every trigger then makes the walkthrough jump, so ignore those resizes.
+ScrollTrigger.config({ ignoreMobileResize: true });
 
 const $ = <T extends Element = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector(s) as T;
 const $$ = <T extends Element = HTMLElement>(s: string, r: ParentNode = document) => Array.from(r.querySelectorAll(s)) as T[];
@@ -94,6 +97,54 @@ navAnchors.forEach((a) => {
     onToggle: (s) => a.classList.toggle('on', s.isActive),
   });
 });
+
+// ---------------- full screen ----------------
+// Real Fullscreen API where the browser has it (Android, desktop, iPad). iPhone Safari only allows
+// video full screen, so there we point to "Add to Home Screen", which opens the site edge to edge
+// through the web manifest (display: fullscreen).
+const fsBtn = $<HTMLButtonElement>('#fs-btn');
+const fsToast = $('#fs-toast');
+const docEl = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+const fsDoc = document as Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => Promise<void> | void; webkitFullscreenEnabled?: boolean };
+const fsElement = () => document.fullscreenElement ?? fsDoc.webkitFullscreenElement ?? null;
+const fsSupported = !!(document.fullscreenEnabled || fsDoc.webkitFullscreenEnabled);
+const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || (navigator as any).standalone === true;
+let toastTimer = 0;
+function toast(msg: string) {
+  fsToast.textContent = msg;
+  fsToast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => fsToast.classList.remove('show'), 4200);
+}
+function syncFs() {
+  const on = !!fsElement() || standalone;
+  root.classList.toggle('is-fullscreen', on);
+  fsBtn.setAttribute('aria-pressed', String(on));
+  fsBtn.setAttribute('aria-label', on ? 'Exit full screen' : 'Enter full screen');
+  fsBtn.title = on ? 'Exit full screen' : 'Full screen';
+  // the canvas resizes itself (ResizeObserver); triggers need one re-measure for the new height
+  requestAnimationFrame(() => ScrollTrigger.refresh());
+}
+if (standalone) fsBtn.hidden = true; // already edge to edge as an installed app
+fsBtn.addEventListener('click', async () => {
+  try {
+    if (fsElement()) {
+      await (document.exitFullscreen?.() ?? fsDoc.webkitExitFullscreen?.());
+    } else if (fsSupported) {
+      const req = docEl.requestFullscreen?.bind(docEl) ?? docEl.webkitRequestFullscreen?.bind(docEl);
+      await req?.({ navigationUI: 'hide' } as FullscreenOptions);
+      // keep the phone upright in full screen where the browser allows it (Android)
+      (screen.orientation as any)?.lock?.('portrait').catch?.(() => {});
+    } else {
+      toast('On iPhone, tap Share → “Add to Home Screen” to open CCT full screen.');
+    }
+  } catch {
+    toast('Full screen isn’t available in this browser.');
+  }
+});
+document.addEventListener('fullscreenchange', syncFs);
+document.addEventListener('webkitfullscreenchange', syncFs);
+syncFs();
 
 // ---------------- mobile full-screen sheet ----------------
 const sheet = $('#sheet');
