@@ -88,6 +88,9 @@ export async function startJourney(opts: {
   scene.fog = new THREE.FogExp2(0x0c1120, 0.015);
 
   const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 400);
+  // fetch the two character files alongside the world, so they are already in the HTTP cache
+  // when the people are built (they used to start downloading only after the hero was showing)
+  ['Michelle.glb', 'readyplayer.me.glb'].forEach((f) => fetch(`/3d-v2/people/${f}`).then((r) => r.arrayBuffer()).catch(() => {}));
   const assets = await loadAssets(renderer, (a, b) => opts.onLoad?.(a / b));
   scene.environment = assets.env;
   scene.environmentIntensity = 0.35;
@@ -158,21 +161,46 @@ export async function startJourney(opts: {
   };
   setShadows(day.t > 0.5);
   applyDay();
-  renderer.compile(scene, camera);
-  // characters stream in after the scene is visible, so they never delay the first frame
-  // they are built off-scene and their shaders compiled in the background, then added in one go,
-  // so their arrival never freezes a frame mid-scroll
+  // ---------- GPU warm-up helpers ----------
+  // Every texture is uploaded and every shader compiled while the loader still covers the screen.
+  // Without this the GPU does that work on the first frames that SEE each object: the hero's
+  // crane shot sees most of the world at once, which is exactly the lag at the start.
+  const uploadTextures = (root: THREE.Object3D) => {
+    const seen = new Set<THREE.Texture>();
+    root.traverse((o) => {
+      const mats = (o as THREE.Mesh).material;
+      if (!mats) return;
+      (Array.isArray(mats) ? mats : [mats]).forEach((m: any) => {
+        for (const k in m) {
+          const t = m[k];
+          if (t && t.isTexture && !seen.has(t)) { seen.add(t); renderer.initTexture(t); }
+        }
+        const u = m.uniforms as Record<string, { value: any }> | undefined;
+        if (u) for (const k in u) { const t = u[k]?.value; if (t && t.isTexture && !seen.has(t)) { seen.add(t); renderer.initTexture(t); } }
+      });
+    });
+  };
+  const idle = () => new Promise<void>((r) => ((window as any).requestIdleCallback ?? setTimeout)(() => r(), { timeout: 120 }));
+
+  // characters: built while the world warms up; if they're ready in time they're warmed with it,
+  // otherwise they join later at a quiet moment (never mid-intro or mid-scroll)
   let people: Awaited<ReturnType<typeof createPeople>> | null = null;
+  let peopleReady: Awaited<ReturnType<typeof createPeople>> | null = null;
   const crowdGroup = new THREE.Group();
-  createPeople(crowdGroup, world.crowdSpecs, { low: low || coarse })
+  const peopleJob = createPeople(crowdGroup, world.crowdSpecs, { low: low || coarse })
     .then(async (p) => {
       sharpen(crowdGroup);
+      uploadTextures(crowdGroup);
       try { await renderer.compileAsync(crowdGroup, camera, scene); } catch {}
-      scene.add(crowdGroup);
-      people = p;
-      renderer.shadowMap.needsUpdate = true;
+      peopleReady = p;
     })
     .catch((e) => console.warn('people failed to load', e));
+  const addPeople = () => {
+    if (!peopleReady || people) return;
+    scene.add(crowdGroup);
+    people = peopleReady;
+    renderer.shadowMap.needsUpdate = true;
+  };
 
   const posCurve = new THREE.CatmullRomCurve3(KEYS.map((k) => k[0]), false, 'centripetal');
   const tgtCurve = new THREE.CatmullRomCurve3(KEYS.map((k) => k[1]), false, 'centripetal');
@@ -195,6 +223,26 @@ export async function startJourney(opts: {
     camera.updateProjectionMatrix();
   };
   resize();
+
+  uploadTextures(scene);
+  if (scene.environment) renderer.initTexture(scene.environment);
+  try { await renderer.compileAsync(scene, camera); } catch { renderer.compile(scene, camera); }
+  // give the characters a short window to join the warm-up
+  await Promise.race([peopleJob, new Promise((r) => setTimeout(r, coarse ? 2500 : 1500))]);
+  addPeople();
+  // draw the scene once from viewpoints spread along the whole walk (plus the intro crane):
+  // uploads every vertex/instance buffer and builds any shader variant compile() missed
+  {
+    const views: [THREE.Vector3, THREE.Vector3][] = [[V(-1.5, 11, 36), V(1.5, 1.5, 0)], ...KEYS.filter((_, i) => i % 3 === 0), KEYS[KEYS.length - 1]];
+    for (const [p, t] of views) {
+      camera.position.copy(p);
+      camera.lookAt(t);
+      camera.updateMatrixWorld();
+      composer.render(0);
+      await idle(); // yield so the loader bar and the page stay responsive
+    }
+    renderer.shadowMap.needsUpdate = true;
+  }
   let resizeRaf = 0;
   new ResizeObserver(() => {
     cancelAnimationFrame(resizeRaf);
@@ -205,13 +253,16 @@ export async function startJourney(opts: {
   // Average the frame time; if the GPU can't keep up, drop the render scale a notch,
   // and creep back up once there's headroom. Steps are coarse and rate-limited so the
   // canvas never visibly "breathes".
-  let ftAvg = 16.7, sinceChange = 0;
-  const adapt = (ms: number) => {
+  // Each change reallocates the render targets (a one-frame hitch), so: nothing during the opening
+  // seconds (one-off warm-up spikes aren't a slow GPU), and stepping UP only while the camera rests.
+  let ftAvg = 16.7, sinceChange = 0, settleFrames = 0;
+  const adapt = (ms: number, resting: boolean) => {
+    if (intro.t < 1 || ++settleFrames < 90) return;
     ftAvg += (Math.min(ms, 100) - ftAvg) * 0.05;
     if (++sinceChange < 45) return;
     let next = pr;
-    if (ftAvg > 24 && pr > minPr) next = Math.max(minPr, pr - 0.15);
-    else if (ftAvg < 15 && pr < maxPr && sinceChange > 180) next = Math.min(maxPr, pr + 0.25);
+    if (ftAvg > 26 && pr > minPr) next = Math.max(minPr, pr - 0.15);
+    else if (resting && ftAvg < 15 && pr < maxPr && sinceChange > 180) next = Math.min(maxPr, pr + 0.25);
     if (next !== pr) {
       pr = Math.round(next * 100) / 100;
       sinceChange = 0;
@@ -298,7 +349,9 @@ export async function startJourney(opts: {
     const dt = Math.min(rawDt, 0.05);
     const time = clock.elapsedTime;
     if (!visible && !first) return;
-    if (!first) adapt(rawDt * 1000);
+    if (!first) adapt(rawDt * 1000, Math.abs(target - current) < 1e-4 && Math.abs(vel) < 1e-4);
+    // characters that missed the warm-up join once the intro is over and the camera is at rest
+    if (!people && peopleReady && intro.t >= 1 && Math.abs(vel) < 1e-4) addPeople();
 
     // smooth follow of scroll: a critically damped spring, so the camera eases in AND out
     // of motion with continuous velocity (no sudden starts/stops between wheel ticks)
