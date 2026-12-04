@@ -103,6 +103,8 @@ class Glows {
   }
 }
 
+export interface Stair { o: THREE.Vector3; d: THREE.Vector3; run: number; rise: number; steps: number; half: number }
+
 export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: boolean; assets: Assets }) {
   const root = new THREE.Group();
   scene.add(root);
@@ -314,6 +316,8 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     ceramic: new ModelBatch(A.models.ceramic_pot),
   };
   const sz = (m: { size: THREE.Vector3 }) => m.size;
+  /** staircases, so the host can walk up the treads: tread 1's centre (o), uphill direction (d) */
+  const stairs: Stair[] = [];
   // ambient people: every seat that is used in real life gets someone, most of the time
   const crowd = new Crowd(11);
   const occupied = (p = 0.5) => rand() < p;
@@ -672,7 +676,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     railRun(ex1, ez0, ex1, 4.85);                                         // front (split: bridge opening)
     railRun(ex1, 6.35, ex1, ez1);
     railRun(ex0, ez0, ex1, ez0);                                          // street-far side
-    railRun(ex0, ez1, ex1, ez1, (x) => x < x0 + 1.4);                    // stair side, opening at the top of the stairs
+    railRun(x0 + 1.4, ez1, ex1, ez1);                                     // stair side; the top of the stairs stays open (no rail across it)
     // round timber columns with capitals
     for (const x of [ex0 + 0.1, LX, ex1 - 0.1]) for (const z of [ez0 + 0.1, ez1 - 0.1]) {
       LB.cyl.add(x, UP + 1.25, z, 0.22, 2.5, 0.22);
@@ -736,6 +740,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
       const sx = x1 - 0.4 - i * run;
       LB.woodWarm.add(sx, (i + 1) * rise - 0.04, sz0, run + 0.02, 0.07, 1.1);
     }
+    stairs.push({ o: new THREE.Vector3(x1 - 0.4, 0, sz0), d: new THREE.Vector3(-1, 0, 0), run, rise, steps, half: 0.55 });
     // stringers + handrails follow the treads: they climb toward -x (the back), so the slope is negative about z
     const span = (steps - 1) * run;
     const sLen = Math.hypot(span, UP - rise) + 0.5;
@@ -907,6 +912,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
         const z = rz0 - (steps - k + 0.5) * run;
         RB2.warm.add(SX, k * rise - 0.04, z, 1.1, 0.07, run + 0.02);
       }
+      stairs.push({ o: new THREE.Vector3(SX, 0, rz0 - (steps - 0.5) * run), d: new THREE.Vector3(0, 0, 1), run, rise, steps, half: 0.55 });
       const ang = Math.atan2(DECK - rise, span);           // rises toward +z (the roof)
       const midZ = rz0 - run / 2 - span / 2, midY = (rise + DECK) / 2;
       const sLen = Math.hypot(span, DECK - rise) + 0.5;
@@ -1475,6 +1481,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     const run = 0.42;
     const rise = DECK_Y / steps;
     const z0 = PZ + 4 + steps * run; // bottom of stairs
+    stairs.push({ o: new THREE.Vector3(0, 0, z0 - 0.5 * run), d: new THREE.Vector3(0, 0, -1), run, rise, steps, half: 1.0 });
     for (let i = 0; i < steps; i++) {
       const z = z0 - (i + 0.5) * run;
       B.white.add(0, (i + 1) * rise - 0.05, z, 2.0, 0.08, run + 0.02);
@@ -1910,6 +1917,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
 
   let lastT = 0;
   return {
+    stairs,
     crowdSpecs: crowd.list,
     pins,
     updateSkyLife,
