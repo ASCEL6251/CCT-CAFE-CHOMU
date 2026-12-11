@@ -70,11 +70,13 @@ export async function startJourney(opts: {
   // pixel budget. Phones have 2-3x screens: rendering at 1x there is what made the scene look
   // soft and cheap, so phones now render near-native (up to 2x) and only fall back when frames run long.
   // The floor stays at ~1x CSS pixels so the image never turns to mush.
-  const maxPr = Math.min(dpr, weak ? 1.5 : 2);
-  const minPr = Math.min(maxPr, weak ? 0.9 : coarse ? 1.1 : 1);
-  // phones start one notch below the ceiling and climb only if frames have headroom,
+  // Ceilings: 1.5x on laptops/desktops (with 4x MSAA a 2x retina render adds cost, not visible detail),
+  // 1.75x on phones. The adaptive scaler below steps down from there whenever frames run long.
+  const maxPr = Math.min(dpr, weak ? 1.25 : coarse ? 1.75 : 1.5);
+  const minPr = Math.min(maxPr, weak ? 0.75 : 0.9);
+  // start one notch below the ceiling and climb only if frames have headroom,
   // so the first seconds (shader warm-up) never stutter
-  let pr = coarse ? Math.min(maxPr, 1.5) : maxPr;
+  let pr = Math.min(maxPr, coarse || weak ? 1.25 : 1.5);
 
   // the composer renders into its own target, so the canvas itself needs no MSAA, depth or stencil
   const renderer = new THREE.WebGLRenderer({ canvas: opts.canvas, antialias: false, stencil: false, depth: false, powerPreference: 'high-performance' });
@@ -119,7 +121,7 @@ export async function startJourney(opts: {
   const ext = renderer.extensions;
   const canMsaa = ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float');
   // phones render at 1.5-2x already, where 2x MSAA is enough and saves memory bandwidth
-  const samples = !canMsaa ? 0 : weak || coarse ? 2 : 4;
+  const samples = !canMsaa || weak ? 0 : coarse ? 2 : 4;
   const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
@@ -565,6 +567,7 @@ export async function startJourney(opts: {
         guide.update(gst, k * 0.37, 1 / 60);
       }
       world.update(k * 0.37);
+      if (world.sun.castShadow) { world.followSun(sp); renderer.shadowMap.needsUpdate = true; }
       composer.render(1 / 60);
       opts.onLoad?.(0.7 + 0.3 * ((k + 1) / shots.length));
       if (k % 2 === 1) await idle(); // yield so the loader bar and the page stay responsive
@@ -668,11 +671,16 @@ export async function startJourney(opts: {
   let ftAvg = 16.7, sinceChange = 0, settleFrames = 0;
   const adapt = (ms: number, resting: boolean) => {
     if (intro.t < 1 || ++settleFrames < 90) return;
-    ftAvg += (Math.min(ms, 100) - ftAvg) * 0.05;
+    // a lone long frame is a one-off (a shader compiled, a tab switch), not a slow GPU: don't let it
+    // drag the resolution down for the rest of the visit
+    if (ms > 70) return;
+    ftAvg += (ms - ftAvg) * 0.05;
     if (++sinceChange < 45) return;
     let next = pr;
-    if (ftAvg > 26 && pr > minPr) next = Math.max(minPr, pr - 0.15);
-    else if (resting && ftAvg < 15 && pr < maxPr && sinceChange > 180) next = Math.min(maxPr, pr + 0.25);
+    // aim for a steady 60 fps: step down as soon as frames average over ~20 ms (a missed vsync),
+    // and only climb back when there's clear headroom
+    if (ftAvg > 20 && pr > minPr) next = Math.max(minPr, pr - (ftAvg > 30 ? 0.25 : 0.15));
+    else if (resting && ftAvg < 13 && pr < maxPr && sinceChange > 240) next = Math.min(maxPr, pr + 0.15);
     if (next !== pr) {
       pr = Math.round(next * 100) / 100;
       sinceChange = 0;
@@ -856,6 +864,32 @@ export async function startJourney(opts: {
   // instead of two independent rAF loops racing each other (the source of the stepped feel)
   gsap.ticker.add(frame);
 
+  /** Draw the walk from evenly spaced viewpoints (shadow map included) while a cover screen is up. */
+  const rehearseLook = async () => {
+    const VIEWS = SEG;
+    const p = V(0, 0, 0), t = V(0, 0, 0);
+    gsap.ticker.remove(frame);
+    try {
+      for (let k = 0; k <= VIEWS; k++) {
+        posCurve.getPoint(k / VIEWS, p);
+        tgtCurve.getPoint(k / VIEWS, t);
+        camera.position.copy(p);
+        if (day.t > 0) world.followSun(p);
+        camera.lookAt(t);
+        camera.updateMatrixWorld();
+        renderer.shadowMap.needsUpdate = true;
+        composer.render(1 / 60);
+        if (k % 3 === 2) await idle();
+      }
+    } finally {
+      renderer.shadowMap.needsUpdate = true;
+      lastCamPos.set(Infinity, 0, 0);
+      clock.getDelta(); // the rehearsal's time isn't a slow frame
+      settleFrames = 0;
+      gsap.ticker.add(frame);
+    }
+  };
+
   return {
     /** scroll position (px) for chapter i, so UI can jump to it */
     chapterScroll(i: number) {
@@ -874,6 +908,9 @@ export async function startJourney(opts: {
       if (instant || opts.reducedMotion) {
         day.t = target;
         applyDay();
+        // the switch screen covers the scene: walk the path once, hidden, so every shadow and
+        // lighting variant for the new look is built now and not on the visitor's first pass
+        await rehearseLook();
         return;
       }
       await new Promise<void>((res) => gsap.to(day, { t: target, duration: 1.4, ease: 'power2.inOut', onUpdate: applyDay, onComplete: res }));

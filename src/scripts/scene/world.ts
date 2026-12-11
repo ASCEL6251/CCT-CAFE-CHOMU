@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import * as T from './textures';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { ModelBatch, surface, seatGeom } from './assets';
+import { ModelBatch, surface, seatGeom, buildInstances } from './assets';
 import { Crowd, type Act } from './crowd';
 import type { loadAssets } from './assets';
 
@@ -24,7 +24,7 @@ export interface Pin {
   pos: THREE.Vector3;
 }
 
-/** Collects instances of one geometry+material and emits a single InstancedMesh (one draw call). */
+/** Collects instances of one geometry+material and emits them as instanced meshes (chunked when heavy). */
 class Batch {
   private mats: THREE.Matrix4[] = [];
   private cols: THREE.Color[] = [];
@@ -41,16 +41,7 @@ class Batch {
     return this;
   }
   build(parent: THREE.Object3D) {
-    if (!this.mats.length) return;
-    const m = new THREE.InstancedMesh(this.geo, this.mat, this.mats.length);
-    this.mats.forEach((mx, i) => {
-      m.setMatrixAt(i, mx);
-      m.setColorAt(i, this.cols[i]);
-    });
-    m.instanceMatrix.needsUpdate = true;
-    if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    m.computeBoundingSphere();
-    parent.add(m);
+    buildInstances(parent, this.geo, this.mat, this.mats, this.cols);
   }
 }
 

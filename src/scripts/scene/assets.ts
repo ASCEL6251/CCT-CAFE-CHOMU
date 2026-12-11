@@ -38,6 +38,16 @@ function flatten(root: THREE.Object3D): Model {
       const s = mat as THREE.MeshStandardMaterial;
       if (s.map) s.map.anisotropy = 4;
       s.envMapIntensity = 0.35;
+      // Real glass (transmission) makes three.js render the WHOLE scene a second time, every frame,
+      // into a refraction buffer: the single biggest cost in the walk. Plain see-through glass
+      // looks the same at lamp size.
+      const p = s as THREE.MeshPhysicalMaterial;
+      if (p.transmission > 0) {
+        p.transmission = 0;
+        p.transparent = true;
+        p.opacity = Math.min(p.opacity, 0.35);
+        p.depthWrite = false;
+      }
       parts.push({ geometry: m.geometry, material: s, matrix: m.matrixWorld.clone() });
     });
   });
@@ -122,7 +132,48 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, onProgress: Prog
   return { models, textures, trees, env: env as THREE.Texture, daySky: daySky as THREE.Texture };
 }
 
-/** Collects placements of one model and builds one InstancedMesh per part. */
+/**
+ * Emits instances of one geometry as one or more InstancedMeshes. An InstancedMesh is frustum-culled
+ * as a whole, so 500 bushes spread over the whole map are drawn in full even when one is in view.
+ * Heavy batches are therefore split into spatial chunks (fine cells near the cafe, coarse ones out in
+ * the woodland): each chunk gets its own bounds, and everything behind or beside the camera is skipped.
+ * Light batches (posts, pickets: a few triangles each) stay a single draw call.
+ */
+export function buildInstances(
+  parent: THREE.Object3D,
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  mats: THREE.Matrix4[],
+  cols?: THREE.Color[],
+) {
+  if (!mats.length) return;
+  const tris = (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
+  const groups = new Map<string, number[]>();
+  if (tris * mats.length < 20000 || mats.length < 4) groups.set('all', mats.map((_, i) => i));
+  else {
+    mats.forEach((m, i) => {
+      const x = m.elements[12], z = m.elements[14];
+      // the plot runs roughly x -25..25, z +30..-100
+      const near = Math.abs(x) < 70 && z < 60 && z > -130;
+      const cell = near ? 24 : 90;
+      const k = `${near ? 'n' : 'f'}${Math.floor(x / cell)},${Math.floor(z / cell)}`;
+      (groups.get(k) ?? groups.set(k, []).get(k)!).push(i);
+    });
+  }
+  for (const idx of groups.values()) {
+    const im = new THREE.InstancedMesh(geo, mat, idx.length);
+    idx.forEach((j, k) => {
+      im.setMatrixAt(k, mats[j]);
+      if (cols) im.setColorAt(k, cols[j]);
+    });
+    im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    im.computeBoundingSphere();
+    parent.add(im);
+  }
+}
+
+/** Collects placements of one model and builds instanced meshes per part (chunked, see buildInstances). */
 export class ModelBatch {
   private placements: THREE.Matrix4[] = [];
   private tmp = new THREE.Object3D();
@@ -147,12 +198,7 @@ export class ModelBatch {
         (mat as THREE.MeshStandardMaterial).color?.set(this.opts.tint);
       }
       if (this.opts.materialHook) mat = this.opts.materialHook(mat);
-      const im = new THREE.InstancedMesh(p.geometry, mat, this.placements.length);
-      const m = new THREE.Matrix4();
-      this.placements.forEach((pl, i) => im.setMatrixAt(i, m.multiplyMatrices(pl, p.matrix)));
-      im.instanceMatrix.needsUpdate = true;
-      im.computeBoundingSphere();
-      parent.add(im);
+      buildInstances(parent, p.geometry, mat, this.placements.map((pl) => new THREE.Matrix4().multiplyMatrices(pl, p.matrix)));
     }
   }
 }
