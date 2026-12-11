@@ -4,8 +4,6 @@ import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { buildWorld, type Pin } from './scene/world';
 import { loadAssets } from './scene/assets';
-import { createGuide } from './scene/guide';
-import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -17,7 +15,7 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 // camera keyframes [position, look-at]; index i <-> chapters[i]
 const KEYS: [THREE.Vector3, THREE.Vector3][] = [
-  [V(-3.4, 1.68, 14.5), V(4.2, 1.75, 0.5)], // hero: eye level, the host in front, kitchen + walk behind him
+  [V(-3.4, 1.68, 14.5), V(4.2, 1.75, 0.5)], // hero: eye level, kitchen + walk ahead
   [V(0, 1.75, 13), V(0, 1.8, 0)], // arrival
   [V(-0.6, 1.75, 5.5), V(6.5, 1.7, 2.2)], // kitchen (look right)
   [V(1.2, 2.4, -0.4), V(-7.6, 3.1, 0.6)], // vintage library (look left, both floors + roof in frame)
@@ -91,12 +89,6 @@ export async function startJourney(opts: {
   scene.fog = new THREE.FogExp2(0x0c1120, 0.015);
 
   const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 400);
-  // the host loads alongside the world, so he's warmed up with it and is there from the first frame
-  const guideGroup = new THREE.Group();
-  const guideJob = createGuide(guideGroup, '/3d-v2/people/host.glb')
-    // until the Sketchfab host model is in place, a restyled stand-in plays the part
-    .catch(() => createGuide(guideGroup, '/3d-v2/people/readyplayer.me.glb', { restyle: true }))
-    .catch((e) => { console.warn('host failed to load', e); return null; });
   const assets = await loadAssets(renderer, (a, b) => opts.onLoad?.(0.7 * (a / b)));
   scene.environment = assets.env;
   scene.environmentIntensity = 0.35;
@@ -162,8 +154,29 @@ export async function startJourney(opts: {
     dayEnv = pm.fromEquirectangular(assets.daySky).texture;
     pm.dispose();
   };
+  // ---------- quality ladder ----------
+  // Resolution alone can't rescue a slow GPU: at the lowest render scale the HDR multisampling and
+  // the bloom blur are still most of the frame. Once the resolution is at its floor, the
+  // adaptive scaler (and the start-up benchmark) step down through these levels instead:
+  //   0  full quality
+  //   1  no MSAA
+  //   2  bloom computed at quarter size (same glow, a fraction of the blur cost)
+  //   3  no bloom, no sun shadows; then the resolution may sink a little further (prFloor)
+  const prFloor = Math.min(minPr, 0.7);
+  let quality = 0;
+  let sunWanted = false;
   const setShadows = (on: boolean) => {
-    world.sun.castShadow = on && shadowsOK;
+    sunWanted = on;
+    world.sun.castShadow = on && shadowsOK && quality < 3;
+  };
+  const applyQuality = () => {
+    const s = quality >= 1 ? 0 : samples;
+    for (const t of [composer.renderTarget1, composer.renderTarget2]) {
+      if (t.samples !== s) { t.samples = s; t.dispose(); } // re-created at the new sample count on next use
+    }
+    bloom.enabled = quality < 3;
+    setShadows(sunWanted);
+    renderer.shadowMap.needsUpdate = true;
   };
   setShadows(day.t > 0.5);
   applyDay();
@@ -188,13 +201,6 @@ export async function startJourney(opts: {
   };
   const idle = () => new Promise<void>((r) => ((window as any).requestIdleCallback ?? setTimeout)(() => r(), { timeout: 120 }));
 
-  // the host joins the scene before the warm-up, so his textures and shaders are ready too
-  const guide = await guideJob;
-  if (guide) {
-    sharpen(guideGroup);
-    scene.add(guideGroup);
-  }
-
   const posCurve = new THREE.CatmullRomCurve3(KEYS.map((k) => k[0]), false, 'centripetal');
   const tgtCurve = new THREE.CatmullRomCurve3(KEYS.map((k) => k[1]), false, 'centripetal');
   const SEG = KEYS.length - 1;
@@ -209,7 +215,8 @@ export async function startJourney(opts: {
     composer?.setSize(w, h);
     // bloom is a soft glow: compute it at CSS-pixel scale whatever the render scale, so going
     // sharper on a 3x phone doesn't multiply the blur cost
-    bloom?.setSize(w, h);
+    const bs = quality >= 2 ? 0.5 : 1;
+    bloom?.setSize(Math.max(2, Math.round(w * bs)), Math.max(2, Math.round(h * bs)));
     camera.aspect = w / h;
     // wider FOV on portrait screens so the scene still reads
     camera.fov = w / h < 0.8 ? 74 : 62;
@@ -220,327 +227,9 @@ export async function startJourney(opts: {
   uploadTextures(scene);
   if (scene.environment) renderer.initTexture(scene.environment);
   try { await renderer.compileAsync(scene, camera); } catch { renderer.compile(scene, camera); }
-  // ---------- the host's route: the camera's own path, measured and put on the floor ----------
-  // He walks LEAD metres ahead of the visitor along the path the camera takes, with his feet on
-  // whatever floor is under him. Every route point is checked once, here, against the real geometry:
-  // it only counts if there is floor at a normal depth under it AND his whole body fits there
-  // (nothing over his footprint, nothing within ~30 cm of his legs, hips or shoulders). Where the
-  // camera passes over a bench, a table or a fence he steps sideways around it; where nothing fits
-  // he waits before it instead of walking through.
-  const N = 1600;
-  const pathPts: THREE.Vector3[] = [];
-  const pathDist = new Float32Array(N + 1);
-  for (let i = 0; i <= N; i++) {
-    pathPts.push(posCurve.getPoint(i / N));
-    if (i) pathDist[i] = pathDist[i - 1] + pathPts[i].distanceTo(pathPts[i - 1]);
-  }
-  /** where he actually stands for each path sample (x,z) and the floor height there (NaN: nowhere) */
-  const route = pathPts.map((p) => p.clone());
-  const floorY = new Float32Array(N + 1).fill(NaN);
-
-  // solid, visible, opaque meshes, bucketed in a 2 m grid so each probe only tests what's near it
-  scene.updateMatrixWorld(true);
-  const CELL = 2;
-  const grid = new Map<number, THREE.Object3D[]>();
-  const bigSolids: THREE.Object3D[] = [];
-  const cellKey = (cx: number, cz: number) => (cx + 4096) * 8192 + (cz + 4096);
-  {
-    const bb = new THREE.Box3();
-    const add = (m: THREE.Mesh) => {
-      const x0 = Math.floor(bb.min.x / CELL), x1 = Math.floor(bb.max.x / CELL);
-      const z0 = Math.floor(bb.min.z / CELL), z1 = Math.floor(bb.max.z / CELL);
-      if ((x1 - x0 + 1) * (z1 - z0 + 1) > 400) bigSolids.push(m);
-      else for (let cx = x0; cx <= x1; cx++) for (let cz = z0; cz <= z1; cz++) {
-        const k = cellKey(cx, cz);
-        (grid.get(k) ?? grid.set(k, []).get(k)!).push(m);
-      }
-    };
-    const im4 = new THREE.Matrix4();
-    const visit = (o: THREE.Object3D) => {
-      if (!o.visible || o === guideGroup) return;
-      const m = o as THREE.Mesh;
-      if (m.isMesh && !(m as unknown as THREE.SkinnedMesh).isSkinnedMesh) {
-        const mats = Array.isArray(m.material) ? m.material : [m.material];
-        if (mats.some((x) => !x.transparent && x.depthWrite !== false)) {
-          // dense meshes (the terrain is ~58k triangles) get a BVH so a ray costs microseconds
-          const g = m.geometry as THREE.BufferGeometry & { boundsTree?: unknown };
-          const tris = (g.index ? g.index.count : g.attributes.position.count) / 3;
-          if (tris > 600 && !g.boundsTree) computeBoundsTree.call(g);
-          if (!g.boundingBox) g.computeBoundingBox();
-          const inst = m as unknown as THREE.InstancedMesh;
-          if (inst.isInstancedMesh) {
-            // one proxy per instance (posts, pickets, chairs...), so a ray only meets the few nearby
-            for (let k = 0; k < inst.count; k++) {
-              inst.getMatrixAt(k, im4);
-              const px = new THREE.Mesh(g, mats[0]);
-              px.matrixAutoUpdate = false;
-              px.matrixWorld.multiplyMatrices(inst.matrixWorld, im4);
-              if (tris > 600) px.raycast = acceleratedRaycast;
-              bb.copy(g.boundingBox!).applyMatrix4(px.matrixWorld);
-              add(px);
-            }
-          } else {
-            if (tris > 600) m.raycast = acceleratedRaycast;
-            bb.copy(g.boundingBox!).applyMatrix4(m.matrixWorld);
-            add(m);
-          }
-        }
-      }
-      for (const c of o.children) visit(c);
-    };
-    for (const c of scene.children) visit(c);
-  }
-  const nearCache = { key: NaN, list: [] as THREE.Object3D[] };
-  /** solids within ~2-4 m of (x,z) */
-  const solidsNear = (x: number, z: number) => {
-    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
-    const key = cellKey(cx, cz);
-    if (key === nearCache.key) return nearCache.list;
-    const set = new Set<THREE.Object3D>(bigSolids);
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const m of grid.get(cellKey(cx + i, cz + j)) ?? []) set.add(m);
-    nearCache.key = key; nearCache.list = [...set];
-    return nearCache.list;
-  };
-  const rc = new THREE.Raycaster();
-  rc.firstHitOnly = true;
-  const pv = V(0, 0, 0);
-  const firstHit = (from: THREE.Vector3, dir: THREE.Vector3, far: number) => {
-    rc.set(from, dir); rc.near = 0.01; rc.far = far;
-    const h = rc.intersectObjects(solidsNear(from.x, from.z), false);
-    return h.length ? h[0] : null;
-  };
-  const DOWN = V(0, -1, 0);
-  /** the floor under an eye-level point: 1.3-2.6 m down. Anything closer is furniture -> NaN */
-  const floorUnder = (x: number, eyeY: number, z: number) => {
-    const h = firstHit(pv.set(x, eyeY, z), DOWN, 2.8);
-    return h && h.distance >= 1.3 ? h.point.y : NaN;
-  };
-  const RING = Array.from({ length: 8 }, (_, k) => V(Math.sin((k / 8) * Math.PI * 2), 0, Math.cos((k / 8) * Math.PI * 2)));
-  /** does a standing man fit at (x, fy, z)? footprint flat and free overhead, nothing touching his body */
-  const bodyFits = (x: number, fy: number, z: number) => {
-    for (const [ox, oz] of [[0, 0], [0.2, 0], [-0.2, 0], [0, 0.2], [0, -0.2]]) {
-      const h = firstHit(pv.set(x + ox, fy + 2.0, z + oz), DOWN, 2.3);
-      if (!h || Math.abs(h.point.y - fy) > 0.06) return false; // table, rail, picket top, step edge
-    }
-    for (const hgt of [0.2, 0.5, 0.85, 1.3]) {
-      for (const d of RING) if (firstHit(pv.set(x, fy + hgt, z), d, 0.36)) return false;
-    }
-    return true;
-  };
-  /** nothing in the way at knee, hip and chest height between two points */
-  const clearBetween = (a: THREE.Vector3, b: THREE.Vector3, fy: number) => {
-    const d = V(b.x - a.x, 0, b.z - a.z);
-    const len = d.length();
-    if (len < 0.02) return true;
-    d.divideScalar(len);
-    for (const hgt of [0.3, 0.75, 1.2]) if (firstHit(V(a.x, fy + hgt, a.z), d, len + 0.25)) return false;
-    return true;
-  };
-  /** is this point on (or right beside) a staircase? */
-  const onStair = (p: THREE.Vector3, margin = 0.45) => world.stairs.some((st) => {
-    const rx = p.x - st.o.x, rz = p.z - st.o.z;
-    const along = rx * st.d.x + rz * st.d.z, lat = rx * -st.d.z + rz * st.d.x;
-    return Math.abs(lat) < st.half + margin && along > -st.run * 2 && along < st.run * (st.steps + 1);
-  });
-
-  // measured once per device: the result is cached, so a returning visitor skips it entirely
-  // the key covers where every solid is, so moving a table or bench invalidates old routes
-  let sig = grid.size * 31 + bigSolids.length;
-  for (const list of [bigSolids, ...grid.values()]) for (const o of list) {
-    const e = o.matrixWorld.elements;
-    sig = (sig * 31 + Math.round(e[12] * 50) * 3 + Math.round(e[13] * 50) * 5 + Math.round(e[14] * 50) * 7) | 0;
-  }
-  for (let i = 0; i <= N; i += 50) sig = (sig * 33 + Math.round(pathPts[i].x * 100) * 7 + Math.round(pathPts[i].z * 100)) | 0;
-  const CACHE_KEY = `cct-route-v3-${sig}`;
-  const cached = (() => {
-    try {
-      const raw = localStorage.getItem(CACHE_KEY);
-      if (!raw) return null;
-      const bin = atob(raw);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      const f = new Float32Array(bytes.buffer);
-      return f.length === (N + 1) * 3 ? f : null;
-    } catch { return null; }
-  })();
-  if (cached) {
-    for (let i = 0; i <= N; i++) { route[i].x = cached[i * 3]; route[i].z = cached[i * 3 + 1]; floorY[i] = cached[i * 3 + 2]; }
-  } else {
-    const off = new Float32Array(N + 1).fill(NaN);
-    const side = V(0, 0, 0);
-    const cand = V(0, 0, 0);
-    const OFFS = [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.4, -1.4];
-    let prevOff = 0;
-    const solve = (i: number) => {
-      const p = pathPts[i];
-      if (onStair(p, 1.6)) {
-        // the stair snapping in placeGuide puts him on the treads; here the height is the tread's
-        let fy = NaN;
-        for (const st of world.stairs) {
-          const rx = p.x - st.o.x, rz = p.z - st.o.z;
-          const along = rx * st.d.x + rz * st.d.z, lat = rx * -st.d.z + rz * st.d.x;
-          if (Math.abs(lat) > st.half + 1.6 || along < -st.run * 2 || along > st.run * (st.steps + 1)) continue;
-          const tread = THREE.MathUtils.clamp(Math.floor(along / st.run + 0.5) + 1, 0, st.steps);
-          const ty = st.o.y + tread * st.rise;
-          if (p.y - ty > 0.6 && p.y - ty < 3.2) { fy = ty; break; }
-        }
-        if (isNaN(fy)) fy = floorUnder(p.x, p.y, p.z);
-        if (!isNaN(fy)) { off[i] = 0; floorY[i] = fy; }
-        return;
-      }
-      const a = pathPts[Math.max(0, i - 2)], b = pathPts[Math.min(N, i + 2)];
-      side.set(-(b.z - a.z), 0, b.x - a.x);
-      if (side.lengthSq() < 1e-8) side.set(1, 0, 0);
-      side.normalize();
-      const order = [...OFFS].sort((x, y) => Math.abs(x - prevOff) * 0.6 + Math.abs(x) - (Math.abs(y - prevOff) * 0.6 + Math.abs(y)));
-      for (const o of order) {
-        cand.copy(p).addScaledVector(side, o);
-        const fy = floorUnder(cand.x, p.y, cand.z);
-        if (isNaN(fy) || !bodyFits(cand.x, fy, cand.z)) continue;
-        if (o !== 0 && !clearBetween(V(p.x, 0, p.z), cand, fy)) continue; // not on the far side of a fence
-        off[i] = o; floorY[i] = fy; prevOff = o;
-        route[i].set(cand.x, p.y, cand.z);
-        return;
-      }
-    };
-    const STEP = 2;
-    for (let i = 0; i <= N; i += STEP) {
-      solve(i);
-      if (i % 40 === 0) await idle();
-    }
-    if (N % STEP) solve(N);
-    // in-between samples: halfway between two good neighbours on the same floor, else measure
-    for (let i = 1; i < N; i += STEP) {
-      const a = i - 1, b = i + 1;
-      if (isNaN(floorY[a]) || isNaN(floorY[b])) continue;
-      if (Math.abs(floorY[a] - floorY[b]) < 0.03 && Math.abs(off[a] - off[b]) < 0.4) {
-        route[i].copy(route[a]).lerp(route[b], 0.5);
-        floorY[i] = (floorY[a] + floorY[b]) / 2;
-        off[i] = (off[a] + off[b]) / 2;
-      } else solve(i);
-    }
-    // ease the sideways detours in and out (a gentle arc, not a sidestep), keeping only eased
-    // points that still fit
-    const sm = new Float32Array(N + 1);
-    for (let i = 0; i <= N; i++) {
-      if (isNaN(off[i])) { sm[i] = NaN; continue; }
-      let s = 0, wsum = 0;
-      for (let k = -10; k <= 10; k++) {
-        const j = i + k;
-        if (j < 0 || j > N || isNaN(off[j])) continue;
-        const w = 1 - Math.abs(k) / 11;
-        s += Math.abs(off[j]) > Math.abs(off[i]) ? off[j] * w * 1.5 : off[j] * w; // detours win
-        wsum += Math.abs(off[j]) > Math.abs(off[i]) ? w * 1.5 : w;
-      }
-      sm[i] = s / wsum;
-    }
-    for (let i = 0; i <= N; i++) {
-      if (isNaN(sm[i]) || Math.abs(sm[i] - off[i]) < 0.03) continue;
-      const p = pathPts[i];
-      const a = pathPts[Math.max(0, i - 2)], b = pathPts[Math.min(N, i + 2)];
-      side.set(-(b.z - a.z), 0, b.x - a.x).normalize();
-      cand.copy(p).addScaledVector(side, sm[i]);
-      const fy = floorUnder(cand.x, p.y, cand.z);
-      if (!isNaN(fy) && Math.abs(fy - floorY[i]) < 0.06 && bodyFits(cand.x, fy, cand.z)) {
-        route[i].set(cand.x, p.y, cand.z);
-        floorY[i] = fy;
-      }
-      if (i % 80 === 0) await idle();
-    }
-    try {
-      const f = new Float32Array((N + 1) * 3);
-      for (let i = 0; i <= N; i++) { f[i * 3] = route[i].x; f[i * 3 + 1] = route[i].z; f[i * 3 + 2] = floorY[i]; }
-      const bytes = new Uint8Array(f.buffer);
-      let bin = '';
-      for (let i = 0; i < bytes.length; i += 4096) bin += String.fromCharCode(...bytes.subarray(i, i + 4096));
-      for (let k = 0; k < localStorage.length; k++) { const key = localStorage.key(k); if (key?.startsWith('cct-route-') && key !== CACHE_KEY) localStorage.removeItem(key); }
-      localStorage.setItem(CACHE_KEY, btoa(bin));
-    } catch { /* private mode / full storage: just measure again next time */ }
-  }
-  /** index of the path sample at a given curve parameter / walked distance */
-  const idxAtU = (u: number) => Math.round(THREE.MathUtils.clamp(u, 0, 1) * N);
-  const idxAtDist = (d: number) => {
-    let lo = 0, hi = N;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (pathDist[m] < d) lo = m + 1; else hi = m; }
-    return lo;
-  };
-  const LEAD = 3.4; // metres ahead of the visitor
-  /** the route sample he stands on when the visitor is at path sample ci */
-  const routeIdx = (ci: number) => {
-    let gi = idxAtDist(pathDist[ci] + LEAD);
-    // nowhere to stand there (furniture, the aerial finale): he waits at the last spot that has one
-    while (gi > 0 && isNaN(floorY[gi])) gi--;
-    return gi;
-  };
-  const gst = { pos: V(0, 0, 0), heading: 0, speed: 0, stride: 0, climb: 0, mode: 'greet' as 'greet' | 'walk' | 'present', look: V(0, 0, 0), point: V(0, 0, 0) };
-  let gY = NaN;
-  const gPrev = V(NaN, 0, 0);
-  const gTmp = V(0, 0, 0);
-  const gPos = V(NaN, 0, 0);
-  const gStep = V(0, 0, 0);
-  let gSpeedAvg = 0;
-  /** where he greets from: a few steps in front of the hero camera, slightly right of centre */
-  const greetSpot = (() => {
-    const [p, t] = KEYS[0];
-    const f = t.clone().sub(p).setY(0).normalize();
-    const r = V(-f.z, 0, f.x);
-    let first: THREE.Vector3 | null = null;
-    for (const d of [3.4, 3.0, 3.8]) for (const lat of [0.55, 0.9, 0.2, -0.4]) {
-      const at = p.clone().addScaledVector(f, d).addScaledVector(r, lat);
-      const fy = floorUnder(at.x, p.y, at.z);
-      if (isNaN(fy)) continue;
-      at.y = fy;
-      first ??= at;
-      if (bodyFits(at.x, fy, at.z)) return at;
-    }
-    return first ?? p.clone().addScaledVector(f, 3.4).setY(p.y - 1.68);
-  })();
-  // at each stop he steps into view beside the visitor to present the spot: a clear patch of floor
-  // on the same level, a few metres ahead, that he can walk to in a straight line from the route
-  const spots = new Map<number, THREE.Vector3 | null>();
-  const presentSpot = (ci: number) => {
-    if (spots.has(ci)) return spots.get(ci)!;
-    let found: THREE.Vector3 | null = null;
-    const [p, t] = KEYS[Math.min(ci, KEYS.length - 1)];
-    const camFloor = floorUnder(p.x, p.y, p.z);
-    const ri = routeIdx(idxAtU(ci / SEG));
-    const from = route[ri];
-    if (!isNaN(camFloor) && !isNaN(floorY[ri]) && Math.abs(floorY[ri] - camFloor) < 0.35 && !onStair(from)) {
-      const f = t.clone().sub(p).setY(0).normalize();
-      const r = V(-f.z, 0, f.x);
-      search: for (const d of [3.0, 2.6, 3.5]) for (const lat of [0.7, 1.0, -0.7, 0.35, -1.0]) {
-        const at = p.clone().addScaledVector(f, d).addScaledVector(r, lat);
-        const fy = floorUnder(at.x, p.y, at.z);
-        if (isNaN(fy) || Math.abs(fy - camFloor) > 0.12 || onStair(at)) continue; // same floor only
-        if (!bodyFits(at.x, fy, at.z)) continue;
-        // the visitor sees all of him: nothing between the eye and his knees, hips and chest
-        for (const hgt of [0.4, 0.9, 1.4]) {
-          const a = V(p.x, fy + hgt, p.z);
-          const dir = V(at.x, fy + hgt, at.z).sub(a);
-          if (firstHit(a, dir.clone().normalize(), dir.length() - 0.3)) continue search;
-        }
-        // and he can walk there from the route without stepping through anything
-        const len = Math.hypot(at.x - from.x, at.z - from.z);
-        const n = Math.ceil(len / 0.3);
-        for (let k = 1; k < n; k++) {
-          const x = THREE.MathUtils.lerp(from.x, at.x, k / n), z = THREE.MathUtils.lerp(from.z, at.z, k / n);
-          const fk = floorUnder(x, p.y, z);
-          if (isNaN(fk) || Math.abs(fk - fy) > 0.12 || !bodyFits(x, fk, z)) continue search;
-        }
-        found = V(at.x, fy, at.z);
-        break;
-      }
-    }
-    spots.set(ci, found);
-    return found;
-  };
-  // work out every chapter's presenting spot now, behind the loader, so stopping never hitches
-  {
-    for (let ci = 1; ci <= SEG; ci++) { presentSpot(ci); if (ci % 4 === 0) await idle(); }
-  }
   // ---------- full rehearsal behind the loader ----------
   // Play the whole walk once, hidden: draw the scene from ~55 viewpoints spread evenly along the
-  // path (every chapter and the stretches between), with the host in place. Every buffer, texture
+  // path (every chapter and the stretches between). Every buffer, texture
   // and shader variant the walk will ever need is on the GPU before the visitor sees a frame, so
   // the first pass through each part of the cafe is as smooth as the second.
   {
@@ -558,14 +247,6 @@ export async function startJourney(opts: {
       camera.position.copy(sp);
       camera.lookAt(stg);
       camera.updateMatrixWorld();
-      if (guide) {
-        const gi = routeIdx(Math.min(N, Math.round((Math.max(0, k - 1) / VIEWS) * N)));
-        gst.pos.set(route[gi].x, floorY[gi], route[gi].z);
-        gst.look.copy(sp); gst.point.copy(stg);
-        gst.mode = k % 2 ? 'walk' : 'present';
-        gst.speed = k % 2 ? 1.2 : 0;
-        guide.update(gst, k * 0.37, 1 / 60);
-      }
       world.update(k * 0.37);
       if (world.sun.castShadow) { world.followSun(sp); renderer.shadowMap.needsUpdate = true; }
       composer.render(1 / 60);
@@ -573,89 +254,31 @@ export async function startJourney(opts: {
       if (k % 2 === 1) await idle(); // yield so the loader bar and the page stay responsive
     }
     renderer.shadowMap.needsUpdate = true;
-    gst.mode = 'greet'; gst.speed = 0;
-    guide?.reset();
   }
-  let restW = 0;
-  const gRest = V(0, 0, 0);
-  const placeGuide = (u: number, dt: number, time: number, camPos: THREE.Vector3, lookAt: THREE.Vector3, introT: number) => {
-    if (!guide) return;
-    // continuous position along the route (no snapping from sample to sample)
-    const cf = THREE.MathUtils.clamp(u, 0, 1) * N;
-    const c0 = Math.floor(cf), c1 = Math.min(N, c0 + 1);
-    const want = pathDist[c0] + (pathDist[c1] - pathDist[c0]) * (cf - c0) + LEAD;
-    let g1 = idxAtDist(want);
-    let g0 = Math.max(0, g1 - 1);
-    let gf = pathDist[g1] > pathDist[g0] ? THREE.MathUtils.clamp((want - pathDist[g0]) / (pathDist[g1] - pathDist[g0]), 0, 1) : 0;
-    if (isNaN(floorY[g0]) || isNaN(floorY[g1])) { g1 = routeIdx(c0); g0 = g1; gf = 0; }
-    gTmp.copy(route[g0]).lerp(route[g1], gf);
-    gTmp.y = floorY[g0] + (floorY[g1] - floorY[g0]) * gf;
-    // at the hero he stands facing you; the first scroll steps him onto the route
-    const w = 1 - THREE.MathUtils.smoothstep(u * SEG, 0.02, 0.45);
-    if (w > 0) gTmp.lerp(greetSpot, w);
-    let gOnStair = false;
-    // stairs: the camera climbs beside the treads, he climbs ON them, on the centre line, foot by foot
-    for (const st of world.stairs) {
-      const rx = gTmp.x - st.o.x, rz = gTmp.z - st.o.z;
-      const along = rx * st.d.x + rz * st.d.z;
-      const lat = rx * -st.d.z + rz * st.d.x;
-      const L = st.run * (st.steps - 1);
-      if (Math.abs(lat) > 2.2 || along < -1.6 || along > L + 1.6) continue;
-      const tread = THREE.MathUtils.clamp(Math.floor(along / st.run + 0.5) + 1, 0, st.steps);
-      const ty = st.o.y + tread * st.rise;
-      if (Math.abs(ty - gTmp.y) > 1.1) continue;  // walking past it at another level, not up it
-      const ws = THREE.MathUtils.smoothstep(along, -1.6, -0.35) * (1 - THREE.MathUtils.smoothstep(along, L + 0.35, L + 1.6));
-      let nl = lat * (1 - ws);
-      if (along > -0.3 && along < L + 0.3) nl = THREE.MathUtils.clamp(nl, -(st.half - 0.2), st.half - 0.2);
-      gTmp.x = st.o.x + st.d.x * along - st.d.z * nl;
-      gTmp.z = st.o.z + st.d.z * along + st.d.x * nl;
-      if (along > -st.run / 2 && along < L + st.run / 2) { gTmp.y = ty; gOnStair = true; }
-      break;
+  // ---------- start-up benchmark ----------
+  // Time a few real frames from the opening view, still behind the loader, and step down until one
+  // fits comfortably in a 60 fps frame. A slow laptop or phone then starts at a setting it can hold,
+  // instead of stuttering through the opening seconds while the adaptive scaler catches up.
+  {
+    const gl = renderer.getContext();
+    const px = new Uint8Array(4);
+    camera.position.copy(KEYS[0][0]);
+    camera.lookAt(KEYS[0][1]);
+    camera.updateMatrixWorld();
+    const gpuMs = () => {
+      composer.render(1 / 60);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); // wait for the GPU
+      const t0 = performance.now();
+      for (let i = 0; i < 3; i++) composer.render(1 / 60);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return (performance.now() - t0) / 3;
+    };
+    for (let tries = 0; tries < 8; tries++) {
+      const ms = gpuMs();
+      if (ms < 12 || !stepDown(ms > 24 ? 0.3 : 0.15)) break;
+      await idle();
     }
-    // resting at a chapter: walk over to that chapter's presenting spot (if it has a clear one)
-    const ch = Math.round(u * SEG);
-    const atRest = introT >= 1 && Math.abs(vel) < 2e-4 && Math.abs(u * SEG - ch) < 0.02 && ch > 0;
-    const spot = atRest && !gOnStair ? presentSpot(ch) : null;
-    if (spot) gRest.copy(spot);
-    restW += ((spot ? 1 : 0) - restW) * Math.min(1, dt * 1.6);
-    if (restW > 0.001) gTmp.lerp(gRest, THREE.MathUtils.smootherstep(restW, 0, 1));
-    // glide toward the target: soaks up small jumps (scroll flicks, detours) at a walking pace
-    if (isNaN(gPos.x) || gPos.distanceTo(gTmp) > 6) gPos.copy(gTmp);
-    else {
-      gStep.copy(gTmp).sub(gPos).multiplyScalar(1 - Math.exp(-dt * 9));
-      const maxStep = 3.2 * dt;
-      const hl = Math.hypot(gStep.x, gStep.z);
-      if (hl > maxStep) { gStep.x *= maxStep / hl; gStep.z *= maxStep / hl; }
-      gPos.add(gStep);
-      if (gOnStair) gPos.y = gTmp.y;
-    }
-    gTmp.copy(gPos);
-    // motion -> heading, speed and stride (distance-driven, so the feet never slide)
-    if (isNaN(gPrev.x)) gPrev.copy(gTmp);
-    const dx = gTmp.x - gPrev.x, dz = gTmp.z - gPrev.z;
-    const moved = Math.hypot(dx, dz);
-    if (moved > 0.004 && gSpeedAvg > 0.08) gst.heading = Math.atan2(dx, dz);
-    gSpeedAvg += (moved / Math.max(dt, 1e-3) - gSpeedAvg) * Math.min(1, dt * 6);
-    // stride: one full cycle (two steps) per ~1.4 m on the flat; on stairs, one step per tread
-    const rise = gTmp.y - gPrev.y;
-    const climbNow = moved > 1e-4 ? THREE.MathUtils.clamp(rise / moved, -1, 1) : 0;
-    gst.climb += (climbNow - gst.climb) * Math.min(1, dt * 8);
-    gst.stride += moved * (Math.PI * 2 / (Math.abs(gst.climb) > 0.25 ? 0.62 : 1.4));
-    gPrev.copy(gTmp);
-    // body height follows the treads quickly but not instantly: a step up, not a teleport
-    if (isNaN(gY) || Math.abs(gTmp.y - gY) > 1.5) gY = gTmp.y;
-    gY += (gTmp.y - gY) * Math.min(1, dt * 14);
-    gst.pos.copy(gTmp);
-    gst.pos.y = gY;
-    gst.speed = gSpeedAvg;
-    // hysteresis so he doesn't flicker between walking and standing at low speed
-    const walking = gst.mode === 'walk' ? gSpeedAvg > 0.08 : gSpeedAvg > 0.2;
-    gst.mode = walking ? 'walk' : (u * SEG < 0.5 || introT < 1) ? 'greet' : 'present';
-    gst.look.copy(camPos);
-    gst.point.copy(lookAt);
-    guide.update(gst, time, dt);
-  };
-
+  }
   let resizeRaf = 0;
   new ResizeObserver(() => {
     cancelAnimationFrame(resizeRaf);
@@ -669,22 +292,46 @@ export async function startJourney(opts: {
   // Each change reallocates the render targets (a one-frame hitch), so: nothing during the opening
   // seconds (one-off warm-up spikes aren't a slow GPU), and stepping UP only while the camera rests.
   let ftAvg = 16.7, sinceChange = 0, settleFrames = 0;
+  let upWait = 360, sinceUp = Infinity;
+  // one notch cheaper: resolution first, then the quality ladder, then the last bit of resolution
+  function stepDown(dPr = 0.15) {
+    if (pr > minPr + 0.001) pr = Math.round(Math.max(minPr, pr - dPr) * 100) / 100;
+    else if (quality < 3) { quality++; applyQuality(); }
+    else if (pr > prFloor + 0.001) pr = Math.round(Math.max(prFloor, pr - dPr) * 100) / 100;
+    else return false;
+    resize();
+    return true;
+  }
+  // one notch better, the same ladder in reverse
+  function stepUp() {
+    if (pr < minPr - 0.001) pr = Math.round(Math.min(minPr, pr + 0.1) * 100) / 100;
+    else if (quality > 0) { quality--; applyQuality(); }
+    else if (pr < maxPr - 0.001) pr = Math.round(Math.min(maxPr, pr + 0.15) * 100) / 100;
+    else return false;
+    resize();
+    return true;
+  }
   const adapt = (ms: number, resting: boolean) => {
     if (intro.t < 1 || ++settleFrames < 90) return;
     // a lone long frame is a one-off (a shader compiled, a tab switch), not a slow GPU: don't let it
     // drag the resolution down for the rest of the visit
     if (ms > 70) return;
+    sinceUp++;
     ftAvg += (ms - ftAvg) * 0.05;
     if (++sinceChange < 45) return;
-    let next = pr;
     // aim for a steady 60 fps: step down as soon as frames average over ~20 ms (a missed vsync),
-    // and only climb back when there's clear headroom
-    if (ftAvg > 20 && pr > minPr) next = Math.max(minPr, pr - (ftAvg > 30 ? 0.25 : 0.15));
-    else if (resting && ftAvg < 13 && pr < maxPr && sinceChange > 240) next = Math.min(maxPr, pr + 0.15);
-    if (next !== pr) {
-      pr = Math.round(next * 100) / 100;
-      sinceChange = 0;
-      resize();
+    // and only climb back when there's clear headroom (and the camera is still, so nobody sees it)
+    if (ftAvg > 20) {
+      if (stepDown(ftAvg > 30 ? 0.25 : 0.15)) {
+        // a step up that didn't hold: wait twice as long before trying again (no see-sawing)
+        if (sinceUp < 600) upWait = Math.min(upWait * 2, 7200);
+        sinceChange = 0; ftAvg = 17;
+      }
+    } else if (resting && ftAvg < 17.4 && sinceChange > upWait) {
+      // Frames are capped by the display (16.7 ms at 60 Hz), so their spacing can't show how much
+      // headroom is left. While the view is still and every frame is on time, try one notch up;
+      // if that turns out too slow, the branch above steps back and the next try waits twice as long.
+      if (stepUp()) { sinceChange = 0; sinceUp = 0; }
     }
   };
 
@@ -738,7 +385,7 @@ export async function startJourney(opts: {
   let visible = true;
   new IntersectionObserver(([e]) => (visible = e.isIntersecting), { rootMargin: '100px' }).observe(opts.journey);
 
-  // hero reveal: an eye-level walk-in, a few steps toward the host who is waving you in. It starts
+  // hero reveal: an eye-level walk-in, a few steps into the plaza. It starts
   // as the loader's smoke veil opens, and the first scroll hands control straight to the walkthrough.
   const intro = { t: opts.reducedMotion ? 1 : 0 };
   let introTween: gsap.core.Tween | null = null;
@@ -830,7 +477,6 @@ export async function startJourney(opts: {
     frustum.setFromProjectionMatrix(projView);
 
     world.update(time);
-    placeGuide(u, dt, time, camera.position, tgt, intro.t);
     frameNo++;
     world.updateSkyLife(time, dt, camera.position);
     composer.render(dt);
