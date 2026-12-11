@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import * as T from './textures';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { ModelBatch, surface, seatGeom, buildInstances } from './assets';
-import { Crowd, type Act } from './crowd';
+import { Crowd, type Act, type PersonSpec } from './crowd';
 import type { loadAssets } from './assets';
 
 type Assets = Awaited<ReturnType<typeof loadAssets>>;
@@ -311,6 +311,8 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
   const stairs: Stair[] = [];
   // ambient people: every seat that is used in real life gets someone, most of the time
   const crowd = new Crowd(11);
+  /** every seat's sitting spot, used or not (journey.ts seats its two guests from here) */
+  const seatSpots: PersonSpec[] = [];
   const occupied = (p = 0.5) => rand() < p;
   const seatAct = (opts2: Act[]) => opts2[Math.floor(rand() * opts2.length)];
 
@@ -331,7 +333,9 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     for (let k = 0; k < seats; k++) {
       const off = seats === 1 ? 0 : (k / (seats - 1) - 0.5) * (usable - 0.5);
       const back = g.depth * sc * 0.14;
-      if (occupied(p)) crowd.add({ x: cx - fx * back + lx * off, y: y + g.seatH * sc, z: cz - fz * back + lz * off, yaw, pose: 'sit', act: seatAct(acts), floor: y });
+      const spot = { x: cx - fx * back + lx * off, y: y + g.seatH * sc, z: cz - fz * back + lz * off, yaw, pose: 'sit' as const, floor: y };
+      seatSpots.push({ ...spot, act: 'idle' });
+      if (occupied(p)) crowd.add({ ...spot, act: seatAct(acts) });
     }
   };
 
@@ -1923,6 +1927,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
   return {
     stairs,
     crowdSpecs: crowd.list,
+    seatSpots,
     pins,
     updateSkyLife,
     physSky,

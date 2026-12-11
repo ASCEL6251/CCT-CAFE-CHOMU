@@ -15,48 +15,8 @@ const root = document.documentElement;
 type Mode = 'day' | 'night';
 const currentMode = (): Mode => (root.dataset.theme === 'day' ? 'day' : 'night');
 
-// ---------------- marble surfaces for the loader + day/night screens ----------------
-function paintMarble(base: string, vein: string, fine: string) {
-  const c = document.createElement('canvas');
-  c.width = 1400;
-  c.height = 900;
-  const x = c.getContext('2d')!;
-  x.fillStyle = base;
-  x.fillRect(0, 0, c.width, c.height);
-  let seed = 11;
-  const r = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-  const veins = (col: string, w: number, blur: number, n: number) => {
-    x.strokeStyle = col;
-    x.lineWidth = w;
-    x.filter = `blur(${blur}px)`;
-    x.lineCap = 'round';
-    for (let k = 0; k < n; k++) {
-      let px = r() * c.width * 1.2 - 100;
-      let py = r() * c.height;
-      const ang = -0.3 + r() * 0.9;
-      x.beginPath();
-      x.moveTo(px, py);
-      for (let i = 0; i < 60; i++) {
-        px += Math.cos(ang) * 28 + (r() - 0.5) * 34;
-        py += Math.sin(ang) * 28 + (r() - 0.5) * 30;
-        x.lineTo(px, py);
-      }
-      x.stroke();
-    }
-  };
-  veins(vein, 10, 9, 5);
-  veins(vein, 2.2, 1.2, 6);
-  veins(fine, 0.8, 0.4, 14);
-  x.filter = 'none';
-  const g = x.createRadialGradient(c.width / 2, c.height / 2, 100, c.width / 2, c.height / 2, c.width * 0.75);
-  g.addColorStop(0, 'rgba(255,255,255,0.08)');
-  g.addColorStop(1, 'rgba(0,0,0,0.12)');
-  x.fillStyle = g;
-  x.fillRect(0, 0, c.width, c.height);
-  return `url(${c.toDataURL('image/jpeg', 0.8)})`;
-}
-root.style.setProperty('--marble-light', paintMarble('#ece4d6', 'rgba(150,135,115,0.35)', 'rgba(140,120,100,0.35)'));
-root.style.setProperty('--marble-dark', paintMarble('#15120f', 'rgba(200,160,100,0.22)', 'rgba(220,180,120,0.25)'));
+const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
+const narrow = matchMedia('(max-width: 760px)');
 
 // ---------------- smooth scroll ----------------
 let lenis: Lenis | null = null;
@@ -87,6 +47,11 @@ ScrollTrigger.create({
     if (y < lastY - 2) nav.classList.remove('hide');
     lastY = y;
   },
+});
+nav.classList.add('on-stage');
+ScrollTrigger.create({
+  trigger: '#journey', start: 'top top', end: 'bottom top+=80',
+  onToggle: (s) => { nav.classList.toggle('on-stage', s.isActive); nav.classList.toggle('solid', !s.isActive); },
 });
 const navAnchors = $$<HTMLAnchorElement>('.nav-links a');
 navAnchors.forEach((a) => {
@@ -192,20 +157,53 @@ const railBtns = $$<HTMLButtonElement>('.rail button');
 const railFill = $('#rail-fill');
 const cue = $('#scroll-cue');
 const hint = $('#hint');
+const hudN = $('#hud-n');
+const skipBtn = $<HTMLButtonElement>('#hud-skip');
+// split each chapter's body into words once, so it can resolve word by word (screen readers get the sentence)
+$$('.chapter [data-words]').forEach((b) => {
+  const text = b.textContent!.trim();
+  b.setAttribute('aria-label', text);
+  b.innerHTML = text.split(/\s+/).map((w) => `<span class="w" aria-hidden="true">${w}</span>`).join(' ');
+});
 let activeEl: HTMLElement | null = null;
+let shownN = '00';
+function rollNumber(n: string) {
+  if (n === shownN) return;
+  shownN = n;
+  if (reduced) { hudN.textContent = n; return; }
+  gsap.timeline({ overwrite: true } as gsap.TimelineVars)
+    .to(hudN, { yPercent: -105, duration: 0.32, ease: 'power2.in' })
+    .call(() => { hudN.textContent = n; })
+    .fromTo(hudN, { yPercent: 105 }, { yPercent: 0, duration: 0.7, ease: 'power3.out' });
+}
+// chapters stay hidden until the visitor has entered; then the CURRENT one is shown
+// (they may already have scrolled or jumped during the entry animation)
+let introDone = false;
+let wantChapter = 0;
 function showChapter(i: number) {
+  wantChapter = i;
+  if (!introDone) return;
   const el = chapterEls.find((c) => Number(c.dataset.i) === i) ?? null;
   if (el === activeEl) return;
   if (activeEl) {
     const prev = activeEl;
     prev.setAttribute('aria-hidden', 'true');
-    gsap.to(prev.children, { autoAlpha: 0, y: -18, duration: 0.35, stagger: 0.03, ease: 'power2.in', overwrite: true, onComplete: () => prev.classList.remove('active') });
+    gsap.to(prev.children, { autoAlpha: 0, y: -14, filter: fine ? 'blur(4px)' : 'none', duration: 0.35, stagger: 0.03, ease: 'power2.in', overwrite: true, onComplete: () => prev.classList.remove('active') });
   }
   activeEl = el;
   if (!el) return;
   el.classList.add('active');
   el.setAttribute('aria-hidden', 'false');
-  gsap.fromTo(el.children, { autoAlpha: 0, y: 26, filter: 'blur(6px)' }, { autoAlpha: 1, y: 0, filter: 'blur(0px)', duration: 0.8, stagger: 0.08, ease: 'power3.out', delay: 0.12, overwrite: true });
+  const body = el.querySelector<HTMLElement>('[data-words]');
+  const parts = Array.from(el.children).filter((c) => c !== body);
+  // blur-in only where there is GPU to spare; phones get the same rise without the filter
+  gsap.fromTo(parts, { autoAlpha: 0, y: 22, filter: fine ? 'blur(8px)' : 'none' }, { autoAlpha: 1, y: 0, filter: fine ? 'blur(0px)' : 'none', duration: 0.9, stagger: 0.09, ease: 'power3.out', delay: 0.12, overwrite: true });
+  if (body) {
+    gsap.set(body, { autoAlpha: 1, y: 0, filter: 'none', overwrite: true });
+    // blur per word only where there is GPU to spare; phones get a plain rise
+    gsap.fromTo(body.querySelectorAll('.w'), { autoAlpha: 0, y: fine ? 0 : 6, filter: fine ? 'blur(10px)' : 'none' }, { autoAlpha: 1, y: 0, filter: fine ? 'blur(0px)' : 'none', duration: 0.9, stagger: 0.02, ease: 'power2.out', delay: 0.3, overwrite: true });
+  }
+  if (el.dataset.n) rollNumber(el.dataset.n);
   railBtns.forEach((b) => b.classList.toggle('on', Number(b.dataset.goto) === i));
 }
 
@@ -225,27 +223,91 @@ lb.addEventListener('click', (e) => { if (e.target === lb) lb.close(); });
 $$<HTMLButtonElement>('.g-open').forEach((b) => b.addEventListener('click', () => openLightbox(b.dataset.src!, b.dataset.label!)));
 
 // ---------------- loader + 3D ----------------
+// Reference-style opening: a thin line drawing of the CCT gate draws itself while a big serif counter
+// runs to 100. When the scene is ready an "Enter" ring appears; entering zooms through the numeral
+// straight into the walkthrough.
 const loader = $('#loader');
 const bar = $('#loader-bar');
-gsap.set(bar, { scaleX: 0.05 });
-gsap.from('#loader .wm-wrap > *', { y: 16, autoAlpha: 0, duration: 1, stagger: 0.12, ease: 'power3.out' });
-// smoke veil shared by the opening reveal and the day/night switch (reference-style)
+const countEl = $('#ld-count');
+const enterBtn = $<HTMLButtonElement>('#ld-enter');
+const ldNote = $('#ld-note');
+root.classList.add('is-loading');
+lenis?.stop();
+gsap.set(bar, { scaleX: 0.04 });
+gsap.set(countEl, { x: 0, y: 0, xPercent: -50, yPercent: -54 });
+const artPaths = $$<SVGPathElement>('#ld-art path');
+const draw = gsap.timeline({ paused: true });
+artPaths.forEach((path, k) => {
+  if (path.hasAttribute('stroke-dasharray')) {
+    const o = Number(getComputedStyle(path).opacity) || 1; // keep faint guide lines faint
+    gsap.set(path, { opacity: 0 });
+    draw.to(path, { opacity: o, duration: 0.2 }, 0.75);
+    return;
+  }
+  const len = Math.ceil(path.getTotalLength());
+  gsap.set(path, { strokeDasharray: len, strokeDashoffset: len });
+  draw.to(path, { strokeDashoffset: 0, duration: 0.35, ease: 'none' }, (k / artPaths.length) * 0.65);
+});
+const artText = $$('#ld-art text');
+gsap.set(artText, { opacity: 0 });
+draw.to(artText, { opacity: (i: number) => (i === 0 ? 1 : 0.75), duration: 0.15, stagger: 0.04 }, 0.8);
+gsap.from(countEl, { autoAlpha: 0, duration: 1.2, ease: 'power2.out' });
+gsap.to('.ld-brand', { autoAlpha: 1, duration: 1.2, delay: 0.3, ease: 'power2.out' });
+const shown = { p: 0 };
+const paintLoad = () => {
+  countEl.textContent = String(Math.round(shown.p * 100)).padStart(3, '0');
+  draw.progress(shown.p);
+};
+const setLoad = (p: number, dur = 0.6) =>
+  gsap.to(shown, { p, duration: reduced ? 0 : dur, ease: 'power2.out', overwrite: true, onUpdate: paintLoad });
+// a little motion straight away, even before the first progress report
+setLoad(0.06, 1.2);
+// smoke veil shared by the day/night switch
 const veil = createVeil();
 const VEIL: Record<Mode, VeilTheme> = {
   day: { color: '#f4efe6', shade: '#d6c9b3' },   // warm paper-white smoke, like morning cloud
   night: { color: '#252838', shade: '#07080d' }, // dusk-ink smoke
 };
-const hideLoader = () => {
-  gsap.to(bar, { scaleX: 1, duration: 0.3 });
-  gsap.to('#loader .wm-wrap', { y: -14, autoAlpha: 0, duration: 0.6, delay: 0.3, ease: 'power2.in' });
-  // no click-to-enter: the marble dissolves into a full smoke veil, which then opens from the centre
-  veil.setTheme(VEIL[currentMode()]);
-  const v = { p: 1 };
-  gsap.timeline({ delay: 0.75 })
-    .call(() => veil.set(1))
-    .to(loader, { autoAlpha: 0, duration: 0.5, ease: 'power1.out', onComplete: () => loader.remove() })
-    .to(v, { p: 0, duration: reduced ? 0.01 : 2.4, ease: 'power2.inOut', onUpdate: () => veil.set(v.p) }, 0.2);
-  showChapter(0);
+let ready = false;
+let entered = false;
+const enterKeys = new Set(['Enter', ' ', 'ArrowDown', 'PageDown']);
+const intent = (e: Event) => {
+  if (e instanceof KeyboardEvent && !enterKeys.has(e.key)) return;
+  enter();
+};
+const loaderReady = () => {
+  if (ready) return;
+  ready = true;
+  gsap.to(bar, { scaleX: 1, duration: 0.5 });
+  setLoad(1, 0.9);
+  ldNote.textContent = 'The garden is lit';
+  enterBtn.disabled = false;
+  const ring = $('circle', enterBtn) as unknown as SVGCircleElement;
+  const len = 2 * Math.PI * 59;
+  gsap.timeline({ delay: reduced ? 0 : 0.7 })
+    .set(enterBtn, { visibility: 'visible' })
+    .fromTo(ring, { strokeDasharray: len, strokeDashoffset: len }, { strokeDashoffset: 0, duration: reduced ? 0 : 1.2, ease: 'power3.inOut' })
+    .fromTo(enterBtn, { autoAlpha: 0, scale: 0.92 }, { autoAlpha: 1, scale: 1, duration: 0.8, ease: 'power3.out' }, 0)
+    .call(() => { if (!entered && document.activeElement === document.body) enterBtn.focus({ preventScroll: true }); });
+  addEventListener('wheel', intent, { passive: true });
+  addEventListener('touchmove', intent, { passive: true });
+  addEventListener('keydown', intent);
+};
+function enter() {
+  if (!ready || entered) return;
+  entered = true;
+  removeEventListener('wheel', intent);
+  removeEventListener('touchmove', intent);
+  removeEventListener('keydown', intent);
+  root.classList.remove('is-loading');
+  lenis?.start();
+  gsap.timeline({ onComplete: () => loader.remove() })
+    .to('.ld-enter, .ld-brand, .ld-note, .ld-line', { autoAlpha: 0, duration: 0.45, ease: 'power2.in' })
+    .to('#ld-art', { autoAlpha: 0, scale: 1.18, duration: 1, ease: 'power2.in' }, 0)
+    // fly through the middle "0"
+    .to(countEl, { scale: reduced ? 1 : 11, autoAlpha: 0, duration: reduced ? 0.2 : 1.4, ease: 'power3.in' }, 0.05)
+    .to(loader, { autoAlpha: 0, duration: reduced ? 0.2 : 1, ease: 'power1.inOut' }, reduced ? 0 : 0.6)
+    .call(() => { introDone = true; showChapter(wantChapter); }, [], reduced ? 0.1 : 1.05);
   // once the hero has settled, quietly fetch + decode the page's photos one by one in idle time,
   // so nothing downloads or decodes in the middle of the walk later
   setTimeout(() => {
@@ -261,7 +323,8 @@ const hideLoader = () => {
     };
     ric(next, { timeout: 2000 });
   }, 6000);
-};
+}
+enterBtn.addEventListener('click', enter);
 function webglOK() {
   try {
     const c = document.createElement('canvas');
@@ -281,7 +344,7 @@ const journeyMod = webglOK() ? import('./journey') : null;
 journeyMod?.catch(() => {});
 async function boot() {
   await Promise.race([
-    Promise.all([document.fonts.load('96px Lobster'), document.fonts.load('800 96px "Fraunces Variable"')]),
+    Promise.all([document.fonts.load('400 96px "Bodoni Moda Variable"'), document.fonts.load('400 16px "Manrope Variable"')]),
     new Promise((r) => setTimeout(r, 1500)),
   ]);
   if (!webglOK()) return bootFallback();
@@ -293,15 +356,16 @@ async function boot() {
       pinLayer: $('#pins'),
       reducedMotion: reduced,
       mode: currentMode(),
-      onLoad: (p) => gsap.to(bar, { scaleX: 0.1 + p * 0.85, duration: 0.3, overwrite: true }),
+      onLoad: (p) => { gsap.to(bar, { scaleX: 0.1 + p * 0.85, duration: 0.3, overwrite: true }); setLoad(Math.max(shown.p, Math.min(0.99, 0.06 + p * 0.93))); },
       onChapter: (i) => showChapter(i),
       onProgress: (p) => {
         railFill.style.transform = `scaleY(${p})`;
         cue.classList.toggle('gone', p > 0.015);
         hint.classList.toggle('show', p > 0.04 && p < 0.9);
+        skipBtn.classList.toggle('gone', p > 0.92 || (narrow.matches && p < 0.015));
       },
       onPin: (p) => openLightbox(p.img, p.label, p.caption),
-      onReady: hideLoader,
+      onReady: loaderReady,
     });
   } catch (err) {
     console.error(err);
@@ -316,12 +380,13 @@ function bootFallback() {
       const i = Math.round(s.progress * SEGS);
       railFill.style.transform = `scaleY(${s.progress})`;
       cue.classList.toggle('gone', s.progress > 0.015);
+      skipBtn.classList.toggle('gone', s.progress > 0.92 || (narrow.matches && s.progress < 0.015));
       if (fallbackBg[i]) stage.style.backgroundImage = `url(/media/${fallbackBg[i]}.webp)`;
       showChapter(i);
     },
   });
   stage.style.backgroundImage = `url(/media/entrance.webp)`;
-  hideLoader();
+  loaderReady();
 }
 railBtns.forEach((b) =>
   b.addEventListener('click', () => {
@@ -330,6 +395,8 @@ railBtns.forEach((b) =>
     scrollTo(journeyApi ? journeyApi.chapterScroll(i) : j.offsetTop + (i / SEGS) * (j.offsetHeight - innerHeight));
   }),
 );
+skipBtn.addEventListener('click', () => scrollTo('.intro'));
+if (narrow.matches) skipBtn.classList.add('gone');
 boot();
 
 // dev-only helper for checking each camera stop: __jump(i) lands on chapter i instantly
@@ -404,7 +471,7 @@ if (!reduced) {
 
   // section headings rise in line by line
   $$('.display').forEach((h) => {
-    gsap.from(h, { yPercent: 30, autoAlpha: 0, duration: 1.1, ease: 'power4.out', scrollTrigger: { trigger: h, start: 'top 88%' } });
+    gsap.from(h, { yPercent: 24, autoAlpha: 0, filter: fine ? 'blur(12px)' : 'none', duration: 1.3, ease: 'power4.out', scrollTrigger: { trigger: h, start: 'top 88%' } });
   });
   $$('.eyebrow, .menu-lede, .fr-lede, .addr, .intro-meta > div, .visit-list > div, .footer-grid .f-col').forEach((el) => {
     gsap.from(el, { y: 24, autoAlpha: 0, duration: 0.9, ease: 'power3.out', scrollTrigger: { trigger: el, start: 'top 92%' } });
@@ -415,7 +482,7 @@ if (!reduced) {
   $$('.space').forEach((fig, i) => {
     const wrap = $('.space-img', fig);
     const img = $('img', fig);
-    gsap.fromTo(wrap, { clipPath: 'inset(18% 8% 18% 8% round 6px)' }, { clipPath: 'inset(0% 0% 0% 0% round 6px)', ease: 'none', scrollTrigger: { trigger: fig, start: 'top 95%', end: 'top 35%', scrub: 0.6 } });
+    gsap.fromTo(wrap, { clipPath: 'inset(18% 8% 18% 8% round 2px)' }, { clipPath: 'inset(0% 0% 0% 0% round 2px)', ease: 'none', scrollTrigger: { trigger: fig, start: 'top 95%', end: 'top 35%', scrub: 0.6 } });
     gsap.fromTo(img, { yPercent: -8 }, { yPercent: 0, ease: 'none', scrollTrigger: { trigger: fig, start: 'top bottom', end: 'bottom top', scrub: true } });
     gsap.from($$('figcaption > *', fig), { y: 18, autoAlpha: 0, stagger: 0.06, duration: 0.8, ease: 'power3.out', scrollTrigger: { trigger: fig, start: 'top 60%' } });
     ScrollTrigger.create({
@@ -559,5 +626,23 @@ ScrollTrigger.create({
 });
 if (!reduced) gsap.from('.footer-call', { y: 40, autoAlpha: 0, duration: 1.1, ease: 'power4.out', scrollTrigger: { trigger: '.footer', start: 'top 80%' } });
 $('#to-top').addEventListener('click', () => scrollTo(0));
+
+// ---------------- pointer ring (mouse only) ----------------
+if (fine && !reduced) {
+  const cur = $('#cursor');
+  const cx = gsap.quickTo(cur, 'x', { duration: 0.45, ease: 'power3.out' });
+  const cy = gsap.quickTo(cur, 'y', { duration: 0.45, ease: 'power3.out' });
+  addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    cx(e.clientX);
+    cy(e.clientY);
+    cur.classList.add('on');
+  }, { passive: true });
+  document.addEventListener('pointerleave', () => cur.classList.remove('on'));
+  document.addEventListener('pointerover', (e) => {
+    const t = e.target as Element | null;
+    cur.classList.toggle('link', !!t?.closest?.('a, button, label, input, select, textarea, .pin'));
+  }, { passive: true });
+}
 
 window.addEventListener('load', () => ScrollTrigger.refresh());

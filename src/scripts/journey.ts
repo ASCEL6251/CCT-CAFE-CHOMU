@@ -7,7 +7,9 @@ import { loadAssets } from './scene/assets';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { GradePass } from './scene/grade';
+import { createMotes } from './scene/motes';
+import { createPeople, loadPeopleModels } from './scene/people';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -89,6 +91,8 @@ export async function startJourney(opts: {
   scene.fog = new THREE.FogExp2(0x0c1120, 0.015);
 
   const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 400);
+  // two guests at a gazebo table: their characters download alongside the scene
+  const peopleModels = loadPeopleModels().catch((e) => { console.warn('guests failed to load', e); return null; });
   const assets = await loadAssets(renderer, (a, b) => opts.onLoad?.(0.7 * (a / b)));
   scene.environment = assets.env;
   scene.environmentIntensity = 0.35;
@@ -107,6 +111,27 @@ export async function startJourney(opts: {
     });
   sharpen(scene);
 
+  // ---------- two guests ----------
+  // Only two people in the whole cafe, on facing sofas in the first gazebo (the "Gazebos" stop looks
+  // straight at them): she has chai and faces the path, he sits across the table, talking.
+  // Two skinned characters cost next to nothing; a crowd would.
+  let guests: ReturnType<typeof createPeople> | null = null;
+  {
+    const models = await peopleModels;
+    const near = world.seatSpots.filter((p) => Math.abs(p.x - 7.2) < 1.6 && Math.abs(p.z + 13) < 1.6);
+    const far = near.filter((p) => p.z < -13).sort((a, b) => a.x - b.x)[0];
+    const front = near.filter((p) => p.z > -13).sort((a, b) => b.x - a.x)[0];
+    if (models && far && front) {
+      const group = new THREE.Group();
+      scene.add(group);
+      guests = createPeople(group, [
+        { ...far, act: 'chai', model: 'woman', look: { shirt: 0x7a2b35, pants: 0x2a2433 } },
+        { ...front, act: 'talk', model: 'man', look: { shirt: 0xe6dfd0, pants: 0x2f3542 } },
+      ], models, { low });
+      sharpen(group);
+    }
+  }
+
   // post-processing: half-res bloom makes every bulb, sign and fairy light glow like the real place
   // MSAA on the HDR target: smooth edges on rails, chairs and roof lines. Tile-based phone GPUs resolve
   // MSAA almost for free, so phones get 4x too (only when half-float targets can be multisampled).
@@ -119,7 +144,12 @@ export async function startJourney(opts: {
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), low ? 0.55 : 0.65, 0.45, 0.92);
   composer.addPass(bloom);
-  composer.addPass(new OutputPass());
+  // final pass: tone mapping + film grade + vignette + grain in one draw (replaces OutputPass)
+  const grade = new GradePass();
+  composer.addPass(grade);
+  // fireflies at night, sunlit dust by day: one draw call that drifts around the viewer
+  const motes = createMotes(weak ? 140 : coarse ? 240 : 420);
+  scene.add(motes.points);
   const shadowsOK = !weak && !coarse;
   renderer.shadowMap.enabled = shadowsOK;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -143,6 +173,8 @@ export async function startJourney(opts: {
     if (t > 0.5) ensureDayEnv();
     scene.environment = t > 0.5 ? dayEnv : nightEnv;
     scene.environmentIntensity = THREE.MathUtils.lerp(0.35, 0.9, t);
+    grade.setDay(t);
+    motes.setDay(t);
   };
   // day image-based lighting is generated from the live sky so reflections and shading match it
   let dayEnv: THREE.Texture | null = null;
@@ -221,6 +253,7 @@ export async function startJourney(opts: {
     // wider FOV on portrait screens so the scene still reads
     camera.fov = w / h < 0.8 ? 74 : 62;
     camera.updateProjectionMatrix();
+    motes.setView(h * pr, camera.fov);
   };
   resize();
 
@@ -248,6 +281,7 @@ export async function startJourney(opts: {
       camera.lookAt(stg);
       camera.updateMatrixWorld();
       world.update(k * 0.37);
+      guests?.update(k * 0.37, 1 / 60, sp);
       if (world.sun.castShadow) { world.followSun(sp); renderer.shadowMap.needsUpdate = true; }
       composer.render(1 / 60);
       opts.onLoad?.(0.7 + 0.3 * ((k + 1) / shots.length));
@@ -479,6 +513,9 @@ export async function startJourney(opts: {
     world.update(time);
     frameNo++;
     world.updateSkyLife(time, dt, camera.position);
+    motes.update(time, camera.position);
+    guests?.update(time, dt, camera.position, frustum);
+    grade.uniforms.uTime.value = time;
     composer.render(dt);
 
     // project pins

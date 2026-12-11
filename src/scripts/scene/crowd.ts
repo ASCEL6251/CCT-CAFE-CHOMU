@@ -14,6 +14,7 @@ export interface PersonSpec {
   look?: Partial<Look>;
   path?: THREE.Vector3[];                                    // for walkers: there-and-back route
   pause?: number;                                            // seconds spent at each end of the path
+  model?: 'man' | 'woman';                                   // which rigged character to use (people.ts)
 }
 
 const SKIN = [0xc68e5c, 0xa8714a, 0x8d5a3b, 0xd9a877, 0x7a4d30, 0xb98057];
