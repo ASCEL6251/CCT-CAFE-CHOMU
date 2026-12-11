@@ -72,11 +72,10 @@ export async function startJourney(opts: {
   // The floor stays at ~1x CSS pixels so the image never turns to mush.
   // Ceilings: 1.5x on laptops/desktops (with 4x MSAA a 2x retina render adds cost, not visible detail),
   // 1.75x on phones. The adaptive scaler below steps down from there whenever frames run long.
-  const maxPr = Math.min(dpr, weak ? 1.25 : coarse ? 1.75 : 1.5);
+  const maxPr = Math.min(dpr, weak ? 1.25 : coarse ? 2 : 1.5);
   const minPr = Math.min(maxPr, weak ? 0.75 : 0.9);
-  // start one notch below the ceiling and climb only if frames have headroom,
-  // so the first seconds (shader warm-up) never stutter
-  let pr = Math.min(maxPr, coarse || weak ? 1.25 : 1.5);
+  // the start-up benchmark (behind the loader) moves this up or down to what the GPU can hold
+  let pr = Math.min(maxPr, weak ? 1 : 1.5);
 
   // the composer renders into its own target, so the canvas itself needs no MSAA, depth or stencil
   const renderer = new THREE.WebGLRenderer({ canvas: opts.canvas, antialias: false, stencil: false, depth: false, powerPreference: 'high-performance' });
@@ -96,7 +95,8 @@ export async function startJourney(opts: {
   const assets = await loadAssets(renderer, (a, b) => opts.onLoad?.(0.7 * (a / b)));
   scene.environment = assets.env;
   scene.environmentIntensity = 0.35;
-  const world = buildWorld(scene, { pixelRatio: pr, low, assets });
+  // phones light the 8 lamps that matter for the view (6 on low-end), desktops all of them
+  const world = buildWorld(scene, { pixelRatio: pr, low, assets, lightBudget: weak ? 6 : coarse ? 8 : undefined });
   // crisp textures at grazing angles (floors, walls, the walk): full anisotropic filtering everywhere
   const sharpen = (root: THREE.Object3D) =>
     root.traverse((o) => {
@@ -133,12 +133,13 @@ export async function startJourney(opts: {
   }
 
   // post-processing: half-res bloom makes every bulb, sign and fairy light glow like the real place
-  // MSAA on the HDR target: smooth edges on rails, chairs and roof lines. Tile-based phone GPUs resolve
-  // MSAA almost for free, so phones get 4x too (only when half-float targets can be multisampled).
+  // MSAA on the HDR target (desktops): smooth edges on rails, chairs and roof lines.
   const ext = renderer.extensions;
   const canMsaa = ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float');
-  // phones render at 1.5-2x already, where 2x MSAA is enough and saves memory bandwidth
-  const samples = !canMsaa || weak ? 0 : coarse ? 2 : 4;
+  // Phones: no MSAA. In WebGL a multisampled target is written out and resolved through memory,
+  // which costs a phone about a third of its frame; FXAA in the final pass smooths the edges
+  // instead, and the saved time goes into a sharper (higher) render scale.
+  const samples = !canMsaa || weak || coarse ? 0 : 4;
   const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
@@ -146,6 +147,7 @@ export async function startJourney(opts: {
   composer.addPass(bloom);
   // final pass: tone mapping + film grade + vignette + grain in one draw (replaces OutputPass)
   const grade = new GradePass();
+  grade.setFxaa(samples === 0);
   composer.addPass(grade);
   // fireflies at night, sunlit dust by day: one draw call that drifts around the viewer
   const motes = createMotes(weak ? 140 : coarse ? 240 : 420);
@@ -207,6 +209,7 @@ export async function startJourney(opts: {
       if (t.samples !== s) { t.samples = s; t.dispose(); } // re-created at the new sample count on next use
     }
     bloom.enabled = quality < 3;
+    grade.setFxaa(s === 0); // MSAA off -> FXAA on (a uniform, no recompile)
     setShadows(sunWanted);
     renderer.shadowMap.needsUpdate = true;
   };
@@ -236,6 +239,10 @@ export async function startJourney(opts: {
   const posCurve = new THREE.CatmullRomCurve3(KEYS.map((k) => k[0]), false, 'centripetal');
   const tgtCurve = new THREE.CatmullRomCurve3(KEYS.map((k) => k[1]), false, 'centripetal');
   const SEG = KEYS.length - 1;
+
+  // the camera's view volume, for the light pool's "is this lamp's light in the frame" test
+  const vf = new THREE.Frustum(), vm = new THREE.Matrix4();
+  const viewFrustum = () => vf.setFromProjectionMatrix(vm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
 
   // ---------- resize ----------
   const resize = () => {
@@ -282,6 +289,7 @@ export async function startJourney(opts: {
       camera.updateMatrixWorld();
       world.update(k * 0.37);
       guests?.update(k * 0.37, 1 / 60, sp);
+      world.updateLights(sp, viewFrustum(), 1, true);
       if (world.sun.castShadow) { world.followSun(sp); renderer.shadowMap.needsUpdate = true; }
       composer.render(1 / 60);
       opts.onLoad?.(0.7 + 0.3 * ((k + 1) / shots.length));
@@ -293,25 +301,54 @@ export async function startJourney(opts: {
   // Time a few real frames from the opening view, still behind the loader, and step down until one
   // fits comfortably in a 60 fps frame. A slow laptop or phone then starts at a setting it can hold,
   // instead of stuttering through the opening seconds while the adaptive scaler catches up.
+  // Measured on the heaviest stretches of the walk (library, terrace, bridge, the aerial finale),
+  // not just the opening view: a phone that only just holds the hero would stutter in the library.
+  // A fast GPU climbs instead, toward a native-sharp render.
   {
     const gl = renderer.getContext();
     const px = new Uint8Array(4);
-    camera.position.copy(KEYS[0][0]);
-    camera.lookAt(KEYS[0][1]);
-    camera.updateMatrixWorld();
-    const gpuMs = () => {
+    const view = (k: number) => {
+      camera.position.copy(KEYS[k][0]);
+      camera.lookAt(KEYS[k][1]);
+      camera.updateMatrixWorld();
+      world.updateLights(camera.position, viewFrustum(), 1, true);
+    };
+    const gpuMs = (n = 3) => {
       composer.render(1 / 60);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); // wait for the GPU
       const t0 = performance.now();
-      for (let i = 0; i < 3; i++) composer.render(1 / 60);
+      for (let i = 0; i < n; i++) composer.render(1 / 60);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-      return (performance.now() - t0) / 3;
+      return (performance.now() - t0) / n;
     };
-    for (let tries = 0; tries < 8; tries++) {
-      const ms = gpuMs();
-      if (ms < 12 || !stepDown(ms > 24 ? 0.3 : 0.15)) break;
+    let worst = 0, worstMs = 0;
+    for (const k of [0, 5, 9, 12, KEYS.length - 1]) {
+      view(k);
+      const ms = gpuMs(2);
+      if (ms > worstMs) { worstMs = ms; worst = k; }
       await idle();
     }
+    view(worst);
+    // a GPU that just idled runs at low clocks (phones especially): a short burst first lets it spin
+    // up, so the measurement reflects the walk, not a cold start
+    for (let i = 0; i < 8; i++) composer.render(1 / 60);
+    gpuMs(1);
+    let ms = gpuMs(4);
+    for (let tries = 0; tries < 8 && ms > 14; tries++) {
+      if (!stepDown(ms > 24 ? 0.3 : 0.15)) break;
+      ms = gpuMs(4);
+    }
+    // headroom: sharpen toward the screen's own resolution, but stop well inside the frame budget
+    while (ms < 7 && pr < maxPr - 0.001) {
+      const prev = pr;
+      pr = Math.min(maxPr, Math.round((pr + 0.25) * 100) / 100);
+      resize();
+      gpuMs(1);
+      ms = gpuMs(4);
+      if (ms > 11) { pr = prev; resize(); break; }
+    }
+    // The loader's own animations share the GPU while this runs, so these timings read high:
+    // the scaler may still climb (one notch at a time, only while the view rests) up to the ceiling.
   }
   let resizeRaf = 0;
   new ResizeObserver(() => {
@@ -325,8 +362,8 @@ export async function startJourney(opts: {
   // canvas never visibly "breathes".
   // Each change reallocates the render targets (a one-frame hitch), so: nothing during the opening
   // seconds (one-off warm-up spikes aren't a slow GPU), and stepping UP only while the camera rests.
-  let ftAvg = 16.7, sinceChange = 0, settleFrames = 0;
-  let upWait = 360, sinceUp = Infinity;
+  let ftAvg = 16.7, sinceChange = 0, settle = 0, prevMs = 16.7;
+  let upWait = 8000, sinceUp = Infinity; // milliseconds
   // one notch cheaper: resolution first, then the quality ladder, then the last bit of resolution
   function stepDown(dPr = 0.15) {
     if (pr > minPr + 0.001) pr = Math.round(Math.max(minPr, pr - dPr) * 100) / 100;
@@ -346,19 +383,24 @@ export async function startJourney(opts: {
     return true;
   }
   const adapt = (ms: number, resting: boolean) => {
-    if (intro.t < 1 || ++settleFrames < 90) return;
-    // a lone long frame is a one-off (a shader compiled, a tab switch), not a slow GPU: don't let it
-    // drag the resolution down for the rest of the visit
-    if (ms > 70) return;
-    sinceUp++;
-    ftAvg += (ms - ftAvg) * 0.05;
-    if (++sinceChange < 45) return;
+    if (intro.t < 1 || (settle += ms) < 1500) return;
+    // A LONE long frame is a one-off (a shader compiled, a tab switch), not a slow GPU: skip it.
+    // Long frames in a row are a GPU that can't keep up (or a phone that has heated up and slowed
+    // down): those must count, or the scaler would never react to exactly the case it exists for.
+    const lone = ms > 70 && prevMs < 40;
+    prevMs = ms;
+    if (lone) return;
+    ms = Math.min(ms, 100);
+    sinceUp += ms;
+    ftAvg += (ms - ftAvg) * 0.08;
+    // time-based, so a phone running at 10 fps reacts within a second, not after 45 slow frames
+    if ((sinceChange += ms) < 700) return;
     // aim for a steady 60 fps: step down as soon as frames average over ~20 ms (a missed vsync),
     // and only climb back when there's clear headroom (and the camera is still, so nobody sees it)
     if (ftAvg > 20) {
       if (stepDown(ftAvg > 30 ? 0.25 : 0.15)) {
         // a step up that didn't hold: wait twice as long before trying again (no see-sawing)
-        if (sinceUp < 600) upWait = Math.min(upWait * 2, 7200);
+        if (sinceUp < 10000) upWait = Math.min(upWait * 2, 120000);
         sinceChange = 0; ftAvg = 17;
       }
     } else if (resting && ftAvg < 17.4 && sinceChange > upWait) {
@@ -443,7 +485,14 @@ export async function startJourney(opts: {
   let shadowTick = 0;
   let frameNo = 0;
 
+  // 120 Hz phones and laptops would otherwise draw the scene twice as often as the eye needs: double
+  // the GPU work, a hot phone, and a phone that throttles itself into stutter a minute later.
+  // Draw at most ~one frame per 10.5 ms: 60 fps on 120 Hz, 72 on 144 Hz, every frame at 60/90 Hz.
+  let lastDraw = -1e9;
   const frame = () => {
+    const now = performance.now();
+    if (now - lastDraw < 10.5) return;
+    lastDraw = now;
     const rawDt = clock.getDelta();
     const dt = Math.min(rawDt, 0.05);
     const time = clock.elapsedTime;
@@ -510,6 +559,7 @@ export async function startJourney(opts: {
     projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(projView);
 
+    world.updateLights(camera.position, frustum, dt);
     world.update(time);
     frameNo++;
     world.updateSkyLife(time, dt, camera.position);
@@ -520,14 +570,16 @@ export async function startJourney(opts: {
 
     // project pins
     const w = opts.canvas.clientWidth, h = opts.canvas.clientHeight;
+    // phones: the chapter text fills the lower half, so pins live only in the upper part of the frame
+    const textTop = w < 760 ? 0.08 : -1; // in clip space: y below this is the text column
     world.pins.forEach((p, i) => {
       const el = pinEls[i];
       const d = camera.position.distanceTo(p.pos);
       tmp.copy(p.pos).project(camera);
-      const onScreen = tmp.z < 1 && Math.abs(tmp.x) < 0.92 && Math.abs(tmp.y) < 0.85;
+      const onScreen = tmp.z < 1 && Math.abs(tmp.x) < 0.92 && Math.abs(tmp.y) < 0.85 && tmp.y > textTop;
       const near = d < 17 && d > 1.2;
       if (onScreen && near) {
-        const fade = THREE.MathUtils.clamp((17 - d) / 5, 0, 1);
+        const fade = THREE.MathUtils.clamp((17 - d) / 5, 0, 1) * THREE.MathUtils.clamp((tmp.y - textTop) / 0.12, 0, 1);
         el.style.transform = `translate3d(${((tmp.x + 1) / 2) * w}px, ${((1 - tmp.y) / 2) * h}px, 0)`;
         el.style.opacity = String(fade);
         el.classList.add('on');
@@ -560,6 +612,7 @@ export async function startJourney(opts: {
         if (day.t > 0) world.followSun(p);
         camera.lookAt(t);
         camera.updateMatrixWorld();
+        world.updateLights(p, viewFrustum(), 1, true);
         renderer.shadowMap.needsUpdate = true;
         composer.render(1 / 60);
         if (k % 3 === 2) await idle();
@@ -568,7 +621,7 @@ export async function startJourney(opts: {
       renderer.shadowMap.needsUpdate = true;
       lastCamPos.set(Infinity, 0, 0);
       clock.getDelta(); // the rehearsal's time isn't a slow frame
-      settleFrames = 0;
+      settle = 0;
       gsap.ticker.add(frame);
     }
   };

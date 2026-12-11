@@ -26,6 +26,8 @@ uniform float uDay;
 uniform float uAspect;
 uniform float uGrain;
 uniform float uVignette;
+uniform vec2 uTexel;
+uniform float uFxaa;
 #include <tonemapping_pars_fragment>
 #include <colorspace_pars_fragment>
 varying vec2 vUv;
@@ -36,8 +38,34 @@ float hash(vec2 p) {
   return fract((p3.x + p3.y) * p3.z);
 }
 
+vec3 tm(vec2 uv) { return ACESFilmicToneMapping(texture2D(tDiffuse, uv).rgb); }
+// perceptual luma (sqrt ~ display gamma), what the eye sees as an edge
+float lum(vec3 c) { return sqrt(dot(c, vec3(0.299, 0.587, 0.114))); }
+
+// FXAA (the classic 4-tap + 4-tap variant): used when the scene is rendered without MSAA (phones),
+// smooths stair-stepped edges on rails, roofs and fences for a handful of extra texture reads.
+vec3 fxaa(vec2 uv, vec3 rgbM) {
+  vec3 rgbNW = tm(uv + vec2(-1.0, -1.0) * uTexel);
+  vec3 rgbNE = tm(uv + vec2(1.0, -1.0) * uTexel);
+  vec3 rgbSW = tm(uv + vec2(-1.0, 1.0) * uTexel);
+  vec3 rgbSE = tm(uv + vec2(1.0, 1.0) * uTexel);
+  float lNW = lum(rgbNW), lNE = lum(rgbNE), lSW = lum(rgbSW), lSE = lum(rgbSE), lM = lum(rgbM);
+  float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+  float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+  if (lMax - lMin < max(0.0312, lMax * 0.125)) return rgbM; // flat area: nothing to smooth
+  vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+  float reduce = max((lNW + lNE + lSW + lSE) * 0.03125, 1.0 / 128.0);
+  float rcpMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
+  dir = clamp(dir * rcpMin, vec2(-8.0), vec2(8.0)) * uTexel;
+  vec3 rgbA = 0.5 * (tm(uv + dir * (1.0 / 3.0 - 0.5)) + tm(uv + dir * (2.0 / 3.0 - 0.5)));
+  vec3 rgbB = rgbA * 0.5 + 0.25 * (tm(uv - dir * 0.5) + tm(uv + dir * 0.5));
+  float lB = lum(rgbB);
+  return (lB < lMin || lB > lMax) ? rgbA : rgbB;
+}
+
 void main() {
-  vec3 col = ACESFilmicToneMapping(texture2D(tDiffuse, vUv).rgb);
+  vec3 col = tm(vUv);
+  if (uFxaa > 0.5) col = fxaa(vUv, col);
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   // a little less colour: less "game", more "film"
   col = mix(vec3(l), col, mix(0.88, 0.92, uDay));
@@ -71,6 +99,8 @@ export class GradePass extends Pass {
     uAspect: { value: 1 },
     uGrain: { value: 0.045 },
     uVignette: { value: 0.34 },
+    uTexel: { value: new THREE.Vector2(1, 1) },
+    uFxaa: { value: 0 },
   };
   private material: THREE.RawShaderMaterial;
   private quad: FullScreenQuad;
@@ -83,8 +113,15 @@ export class GradePass extends Pass {
     this.quad = new FullScreenQuad(this.material);
   }
 
+  /** w, h: the render size in device pixels (EffectComposer passes size x pixel ratio) */
   setSize(w: number, h: number) {
     this.uniforms.uAspect.value = w / Math.max(1, h);
+    this.uniforms.uTexel.value.set(1 / Math.max(1, w), 1 / Math.max(1, h));
+  }
+
+  /** edge smoothing for targets rendered without MSAA */
+  setFxaa(on: boolean) {
+    this.uniforms.uFxaa.value = on ? 1 : 0;
   }
 
   /** 0 = night look, 1 = day look */

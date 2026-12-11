@@ -96,7 +96,7 @@ class Glows {
 
 export interface Stair { o: THREE.Vector3; d: THREE.Vector3; run: number; rise: number; steps: number; half: number }
 
-export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: boolean; assets: Assets }) {
+export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: boolean; assets: Assets; lightBudget?: number }) {
   const root = new THREE.Group();
   scene.add(root);
   const glows = new Glows();
@@ -475,13 +475,11 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     }
   };
 
-  const lamps: { light: THREE.PointLight; base: number }[] = [];
+  // Lamps are recorded here and turned into real lights at the end (see "light pool" below):
+  // a phone lights only the few that matter for the current view, instead of all of them per pixel.
+  const lampData: { pos: THREE.Vector3; color: number; base: number; dist: number }[] = [];
   const pointLight = (x: number, y: number, z: number, col: number, intensity: number, dist: number) => {
-    const l = new THREE.PointLight(col, intensity, dist, 1.6);
-    l.position.set(x, y, z);
-    root.add(l);
-    lamps.push({ light: l, base: intensity });
-    return l;
+    lampData.push({ pos: new THREE.Vector3(x, y, z), color: col, base: intensity, dist });
   };
 
   // ======================================================================
@@ -1904,7 +1902,8 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     moon.intensity = 0.9 * (1 - t);
     ambient.intensity = L(1.0, 0.35, t);
     sun.intensity = 7 * t;
-    lamps.forEach((l) => (l.light.intensity = l.base * L(1, 0.12, t)));
+    lampDim = L(1, 0.12, t);
+    applyLamps();
     glowMat.uniforms.uBright.value = L(1, 0.12, t);
   };
   const followSun = (cam: THREE.Vector3) => {
@@ -1923,8 +1922,67 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     { id: 'deck', label: 'Rooftop tent deck', caption: 'An open-air lounge under a scalloped tent, with turf underfoot and the sky above.', img: '/media/v-tent-deck.webp', pos: new THREE.Vector3(0, DECK_Y + 1.6, PZ) },
   ];
 
+  // ---------- light pool ----------
+  // Every point light costs every lit pixel, whether that lamp is near or 60 m away. On desktop all
+  // of them are real lights. A phone gets a fixed number of light "slots" (a fixed count, so no
+  // shader ever recompiles) that are handed to the lamps that matter for the current view: near the
+  // camera, or with their pool of light inside the frame. A slot fades out before it moves to
+  // another lamp and fades in there, so nothing pops.
+  const budget = Math.min(opts.lightBudget ?? lampData.length, lampData.length);
+  const pooled = budget < lampData.length;
+  let lampDim = 1;
+  const slots = Array.from({ length: budget }, (_, i) => {
+    const d = lampData[i];
+    const light = new THREE.PointLight(d.color, d.base, d.dist, 1.6);
+    light.position.copy(d.pos);
+    root.add(light);
+    return { light, lamp: i, fade: 1 };
+  });
+  const applyLamps = () => {
+    for (const s of slots) s.light.intensity = lampData[s.lamp].base * lampDim * s.fade;
+  };
+  const assign = (s: (typeof slots)[number], i: number) => {
+    const d = lampData[i];
+    s.lamp = i;
+    s.light.position.copy(d.pos);
+    s.light.color.setHex(d.color);
+    s.light.distance = d.dist;
+  };
+  const lampScore = new Float32Array(lampData.length);
+  const ball = new THREE.Sphere();
+  const wanted = new Set<number>();
+  /** Hand the light slots to the lamps that matter for this view. `snap` skips the fades (first frame). */
+  const updateLights = (cam: THREE.Vector3, frustum: THREE.Frustum, dt: number, snap = false) => {
+    if (!pooled) return;
+    for (let i = 0; i < lampData.length; i++) {
+      const d = lampData[i];
+      ball.set(d.pos, d.dist);
+      const reach = Math.max(0, cam.distanceTo(d.pos) - d.dist); // camera to the edge of its light
+      const seen = frustum.intersectsSphere(ball) ? 1 : 0.1;
+      const held = slots.some((s) => s.lamp === i && s.fade > 0) ? 1.3 : 1; // hysteresis: no flip-flop
+      lampScore[i] = (d.base * seen * held) / (1 + reach * reach * 0.03);
+    }
+    const order = Array.from(lampScore.keys()).sort((a, b) => lampScore[b] - lampScore[a]);
+    wanted.clear();
+    for (let k = 0; k < budget; k++) wanted.add(order[k]);
+    if (snap) {
+      let k = 0;
+      for (const i of wanted) { assign(slots[k], i); slots[k].fade = 1; k++; }
+    } else {
+      const step = Math.min(1, dt / 0.35);
+      const free = [...wanted].filter((i) => !slots.some((s) => s.lamp === i));
+      for (const s of slots) {
+        if (wanted.has(s.lamp)) s.fade = Math.min(1, s.fade + step);
+        else if (s.fade > 0) s.fade = Math.max(0, s.fade - step);
+        else if (free.length) assign(s, free.shift()!);
+      }
+    }
+    applyLamps();
+  };
+
   let lastT = 0;
   return {
+    updateLights,
     stairs,
     crowdSpecs: crowd.list,
     seatSpots,

@@ -327,9 +327,13 @@ html.is-loading { overflow: hidden; }
   :root { --seg: 85vh; }
   .chapter, .chapter.side-left, .chapter.side-right, .chapter.side-center { left: 20px; right: 20px; width: auto; top: auto; bottom: 84px; transform: none; text-align: left; }
   .chapter.side-center .ch-label, .chapter.side-center .facts, .chapter.is-finale .cta-row { justify-content: flex-start; }
-  .chapter::before { inset: -50px -40px -120px; background: linear-gradient(to top, rgba(4, 4, 3, 0.92), rgba(4, 4, 3, 0.6) 65%, transparent); }
-  .chapter .title { font-size: 2.15rem; margin: 12px 0 12px; }
-  .chapter .body { font-size: 0.94rem; line-height: 1.62; }
+  /* one steady shade under the text column (instead of a box per chapter that blinks on and off):
+     the titles stay readable over white stairs, bright tents and the chalk-art hall */
+  .stage-shade { background: linear-gradient(to bottom, rgba(4, 4, 3, 0.5) 0%, transparent 15%, transparent 30%, rgba(4, 4, 3, 0.55) 50%, rgba(4, 4, 3, 0.8) 68%, rgba(4, 4, 3, 0.9) 100%); }
+  [data-theme='day'] .stage-shade { opacity: 0.85; }
+  .chapter:not(.is-hero)::before { display: none; }
+  .chapter .title { font-size: 2.15rem; margin: 12px 0 12px; text-shadow: 0 2px 16px rgba(0, 0, 0, 0.55); }
+  .chapter .body { font-size: 0.94rem; line-height: 1.62; color: rgba(242, 235, 219, 0.9); }
   .facts { margin-top: 16px; }
   .rail { display: none; }
   .hud-num { top: calc(70px + env(safe-area-inset-top)); }

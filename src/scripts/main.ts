@@ -42,9 +42,13 @@ ScrollTrigger.create({
   start: 0,
   end: 'max',
   onUpdate: (s) => {
+    // hide on a clear scroll down, show on a clear scroll up; small steps (a slow drag, a touch
+    // settling) change nothing, so the bar never flickers half-way in and out
     const y = s.scroll();
-    nav.classList.toggle('hide', y > lastY + 2 && y > 500);
-    if (y < lastY - 2) nav.classList.remove('hide');
+    const d = y - lastY;
+    if (Math.abs(d) < 6) return;
+    if (d > 0 && y > 500) nav.classList.add('hide');
+    else if (d < 0 || y <= 500) nav.classList.remove('hide');
     lastY = y;
   },
 });
@@ -157,6 +161,7 @@ const railBtns = $$<HTMLButtonElement>('.rail button');
 const railFill = $('#rail-fill');
 const cue = $('#scroll-cue');
 const hint = $('#hint');
+let hintSaid = false;
 const hudN = $('#hud-n');
 const skipBtn = $<HTMLButtonElement>('#hud-skip');
 // split each chapter's body into words once, so it can resolve word by word (screen readers get the sentence)
@@ -167,14 +172,18 @@ $$('.chapter [data-words]').forEach((b) => {
 });
 let activeEl: HTMLElement | null = null;
 let shownN = '00';
+let rollTl: gsap.core.Timeline | null = null;
 function rollNumber(n: string) {
   if (n === shownN) return;
   shownN = n;
   if (reduced) { hudN.textContent = n; return; }
-  gsap.timeline({ overwrite: true } as gsap.TimelineVars)
-    .to(hudN, { yPercent: -105, duration: 0.32, ease: 'power2.in' })
+  // one roll at a time: a fast scroll through several chapters must never leave two rolls fighting
+  // over the numeral (that is what showed it cut in half)
+  rollTl?.kill();
+  rollTl = gsap.timeline()
+    .to(hudN, { yPercent: -105, duration: 0.26, ease: 'power2.in' })
     .call(() => { hudN.textContent = n; })
-    .fromTo(hudN, { yPercent: 105 }, { yPercent: 0, duration: 0.7, ease: 'power3.out' });
+    .fromTo(hudN, { yPercent: 105 }, { yPercent: 0, duration: 0.6, ease: 'power3.out' });
 }
 // chapters stay hidden until the visitor has entered; then the CURRENT one is shown
 // (they may already have scrolled or jumped during the entry animation)
@@ -361,10 +370,11 @@ async function boot() {
       onProgress: (p) => {
         railFill.style.transform = `scaleY(${p})`;
         cue.classList.toggle('gone', p > 0.015);
-        hint.classList.toggle('show', p > 0.04 && p < 0.9);
+        // "tap a ring" is said once, for a few seconds, the first time the walk starts
+        if (!hintSaid && p > 0.04) { hintSaid = true; hint.classList.add('show'); setTimeout(() => hint.classList.remove('show'), 5200); }
         skipBtn.classList.toggle('gone', p > 0.92 || (narrow.matches && p < 0.015));
       },
-      onPin: (p) => openLightbox(p.img, p.label, p.caption),
+      onPin: (p) => { hint.classList.remove('show'); openLightbox(p.img, p.label, p.caption); },
       onReady: loaderReady,
     });
   } catch (err) {
