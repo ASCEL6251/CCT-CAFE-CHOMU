@@ -169,18 +169,29 @@ export const chapters: (Chapter | null)[] = [
   },
 ];
 
-export const menu = [
-  { cat: 'Momos', note: 'Steamed, fried or kurkure. Our most-ordered plate.', items: ['Veg steamed momos', 'Fried momos', 'Kurkure momos', 'Paneer momos'] },
-  { cat: 'Chinese', note: 'Wok-tossed and fiery, the way Chomu likes it.', items: ['Chilli potato', 'Honey chilli potato', 'Veg Manchurian', 'Hakka noodles'] },
-  { cat: 'Pizza & fast food', note: 'For the table that can’t decide.', items: ['Cheese pizza', 'Farmhouse pizza', 'Burgers', 'French fries'] },
-  { cat: 'Shakes & coolers', note: 'Thick, cold and made to order.', items: ['Cold coffee', 'Chocolate shake', 'Mojitos', 'Fresh juices'] },
-  { cat: 'Hot cups', note: 'Chai at 3 a.m. is a CCT tradition.', items: ['Masala chai', 'Hot coffee', 'Hot chocolate'] },
-  { cat: 'Family meals', note: 'Bigger plates for bigger tables.', items: ['Paneer specials', 'Dal & rotis', 'Combos for groups'] },
+/** One spread of the menu book: the photo on the left page, the dishes on the right. `price` is optional: add it and it prints. */
+export interface MenuPage { cat: string; note: string; photo: PhotoName; alt: string; caption: string; items: { name: string; price?: string }[] }
+const dishes = (...names: string[]) => names.map((name) => ({ name }));
+export const menu: MenuPage[] = [
+  { cat: 'Momos & Chinese', note: 'Wok-tossed and fiery, the way Chomu likes it.', photo: 'noodles', alt: 'Plates of hakka noodles and chilli potato carried out to the garden', caption: 'Noodles, on their way out', items: dishes('Veg steamed momos', 'Fried momos', 'Kurkure momos', 'Hakka noodles', 'Honey chilli potato', 'Veg Manchurian') },
+  { cat: 'Pizza & pasta', note: 'For the table that can’t decide.', photo: 'pasta', alt: 'A bowl of creamy pasta with vegetables', caption: 'Pasta, in the garden', items: dishes('Cheese pizza', 'Farmhouse pizza', 'Pasta', 'Maggi') },
+  { cat: 'Sandwiches & burgers', note: 'Quick bites, carried out hot.', photo: 'sandwiches', alt: 'A tray of grilled sandwiches held up on the garden path', caption: 'Grilled, and stacked', items: dishes('Grilled sandwiches', 'Burgers', 'French fries') },
+  { cat: 'Family meals', note: 'Bigger plates for bigger tables.', photo: 'paneer-tikka', alt: 'Paneer tikka served with green chutney and salad', caption: 'Paneer tikka', items: dishes('Paneer tikka', 'Paneer specials', 'Dal & rotis', 'Combos for groups') },
+  { cat: 'Shakes & coolers', note: 'Thick, cold and made to order.', photo: 'shakes', alt: 'Two CCT cups of cold coffee on a tray', caption: 'Cold coffee, in our own cup', items: dishes('Cold coffee', 'Chocolate shake', 'Mojitos', 'Fresh juices') },
+  { cat: 'Hot cups', note: 'Chai at 3 a.m. is a CCT tradition.', photo: 'chai-pakoda', alt: 'Two cups of chai with crisp pakoda and green chutney', caption: 'Chai and pakoda', items: dishes('Masala chai', 'Hot coffee', 'Hot chocolate', 'Pakoda & chutney') },
+];
+
+/** the same gate, dressed for different days */
+export const occasions: { photo: PhotoName; alt: string; title: string; line: string }[] = [
+  { photo: 'gate-day', alt: 'The CCT gate and tented deck on an ordinary day', title: 'An ordinary afternoon', line: 'Bikes outside, chai inside.' },
+  { photo: 'gate-balloons', alt: 'The gate framed by an arch of blue and pink balloons', title: 'A birthday', line: 'Balloons from the gate to the lawn.' },
+  { photo: 'gate-drapes', alt: 'The gate dressed in red velvet drapes and flowers', title: 'A family function', line: 'Velvet, flowers and a proper entrance.' },
+  { photo: 'gate-tiranga', alt: 'The gate decorated in the colours of the Indian flag', title: 'A national holiday', line: 'The tricolour, all the way down the path.' },
 ];
 
 export const spaces: { n: string; name: string; line: string; photo: PhotoName; alt: string }[] = [
   { n: '01', name: 'The gateway', line: 'The lit CCT name over the gate. You can see it from the road, and everyone stops here for a photo.', photo: 'gate-bikes-night', alt: 'The CCT gate at night, its name lit in warm letters, with motorbikes parked outside' },
-  { n: '02', name: 'Garden walk', line: 'A cobbled path between clipped hedges, young trees and low lamps.', photo: 'path-dusk', alt: 'The cobbled garden path at dusk between hedges and trees' },
+  { n: '02', name: 'Garden walk', line: 'A cobbled path between clipped hedges, young trees and low lamps.', photo: 'garden-path', alt: 'The cobbled garden path by day between hedges and trees' },
   { n: '03', name: 'Garden tables', line: 'White chairs, warm lights along the wall and enough green around you to forget the road.', photo: 'garden-table-night', alt: 'A garden table with white chairs under warm string lights' },
   { n: '04', name: 'The mural corner', line: 'A wall painted from edge to edge, with bright yellow chairs in front of it.', photo: 'mural-face', alt: 'Yellow chairs and a table in front of a large painted mural' },
   { n: '05', name: 'The lawn', line: 'Stepping stones across the grass, and room for a birthday or a whole family.', photo: 'lawn-night', alt: 'Stepping stones across the lit lawn at night' },
@@ -205,5 +216,5 @@ export const gallery: { photo: PhotoName; shape?: 'wide' | 'tall'; alt: string; 
   { photo: 'counter-night', shape: 'wide', alt: 'The front counter at night with its name lit', label: 'Open at night' },
   { photo: 'gate-tiranga', shape: 'tall', alt: 'The gate decorated in the colours of the Indian flag', label: 'In the tricolour' },
   { photo: 'counter-above', shape: 'wide', alt: 'The plaza and counter seen from above', label: 'The plaza from above' },
-  { photo: 'garden-path', shape: 'tall', alt: 'The cobbled garden path by day', label: 'The garden walk' },
+  { photo: 'noodles-night', alt: 'A plate of noodles held up against the garden lights', label: 'Noodles, after dark' },
 ];

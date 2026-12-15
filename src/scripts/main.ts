@@ -2,6 +2,7 @@ import Lenis from 'lenis';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { createLoader } from './loader';
+import { createBook } from './book';
 
 gsap.registerPlugin(ScrollTrigger);
 // phones: the URL bar sliding in/out changes the viewport height on every scroll direction change.
@@ -427,17 +428,34 @@ if (!reduced) {
   });
   listItems.forEach((li, i) => li.addEventListener('click', () => scrollTo($$('.space')[i])));
 
-  // menu: each card sinks back as the next one slides over it
-  const cards = $$('[data-card]');
-  cards.forEach((card, i) => {
-    if (i === cards.length - 1) return;
-    gsap.fromTo(card, { scale: 1, filter: 'brightness(1)' }, {
-      scale: 0.93, filter: 'brightness(0.82)', ease: 'none',
-      scrollTrigger: { trigger: cards[i + 1], start: 'top bottom', end: 'top 20%', scrub: true },
-    });
-  });
-  cards.forEach((card) => {
-    gsap.from($$('.mc-items li', card), { x: 24, autoAlpha: 0, stagger: 0.06, duration: 0.7, ease: 'power3.out', scrollTrigger: { trigger: card, start: 'top 70%' } });
+  // the menu book
+  createBook($('#menu'), (y) => scrollTo(y));
+
+  // through the arch: the wall grows past you until the photograph is all there is
+  const win = $('#garden-window'), wall = $('.aw-wall', win), shot = $('.aw-photo', win), caps = $$('.aw-cap > *', win);
+  gsap.set(caps, { autoAlpha: 0, y: 40 });
+  const grow = () => { const a = wall.clientWidth / 10; return Math.max((innerWidth / a) * 1.32, (innerHeight / a) * 1.5); };
+  gsap.timeline({ scrollTrigger: { trigger: win, start: 'top top', end: 'bottom bottom', scrub: 0.4, invalidateOnRefresh: true } })
+    .fromTo(wall, { scale: 1 }, { scale: () => grow(), ease: 'power2.in', duration: 0.7 })
+    .fromTo($('img', shot), { scale: 1.18 }, { scale: 1, ease: 'none', duration: 0.8 }, 0)
+    .fromTo(shot, { '--shade': 0.15 }, { '--shade': 1, ease: 'none', duration: 0.25 }, 0.5)
+    .to(caps, { autoAlpha: 1, y: 0, stagger: 0.04, ease: 'power2.out', duration: 0.18 }, 0.6)
+    .to({}, { duration: 0.12 });
+
+  // one gate, dressed for different days
+  const occ = $('#occasions'), shots = $$('.occ-mask figure', occ), lines = $$('.occ-list li', occ), bar = $('.occ-list', occ);
+  occ.classList.add('is-occ');
+  const occTl = gsap.timeline({ scrollTrigger: { trigger: occ, start: 'top top', end: 'bottom bottom', scrub: 0.4, onUpdate: (s) => {
+    bar.style.setProperty('--p', String((s.progress * (shots.length - 1) + 1) / shots.length));
+    const k = Math.round(s.progress * (shots.length - 1) + 0.05);
+    lines.forEach((l, i) => { l.classList.toggle('on', i === k); l.setAttribute('aria-hidden', String(i !== k)); });
+  } } });
+  bar.style.setProperty('--p', String(1 / shots.length));
+  shots.forEach((f, i) => {
+    if (!i) return;
+    occTl.fromTo(f, { yPercent: 101, y: 0 }, { yPercent: 0, ease: 'power1.inOut', duration: 0.75 }, i - 1 + 0.15)
+      .fromTo($('img', f), { scale: 1.3 }, { scale: 1, ease: 'power1.out', duration: 0.85 }, i - 1 + 0.15)
+      .to($('img', shots[i - 1]), { scale: 1.12, ease: 'none', duration: 0.75 }, i - 1 + 0.15);
   });
 
   // film opens from an inset card to full bleed
@@ -499,7 +517,7 @@ function showQuote(n: number) {
     gsap.fromTo(next, { autoAlpha: 0, y: 18 }, { autoAlpha: 1, y: 0, duration: 0.7, delay: 0.3, ease: 'power3.out' });
   }
   qTween?.kill();
-  qTween = gsap.fromTo(qBar, { scaleX: 0 }, { scaleX: 1, duration: reduced ? 0 : 7, ease: 'none', onComplete: () => showQuote(qi + 1) });
+  if (!reduced) qTween = gsap.fromTo(qBar, { scaleX: 0 }, { scaleX: 1, duration: 7, ease: 'none', onComplete: () => showQuote(qi + 1) });
 }
 $('#q-prev').addEventListener('click', () => showQuote(qi - 1));
 $('#q-next').addEventListener('click', () => showQuote(qi + 1));
@@ -554,11 +572,15 @@ tick();
 setInterval(tick, 20_000);
 const today = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'Asia/Kolkata' }).format(new Date());
 $(`.hours li[data-day="${today}"]`)?.classList.add('today');
+// quick contact bar on phones: out of the way during the walk
+const act = $('#act');
+ScrollTrigger.create({ trigger: '#journey', start: 'bottom 70%', onEnter: () => act.classList.add('on'), onLeaveBack: () => act.classList.remove('on') });
 ScrollTrigger.create({
-  trigger: '.footer-sign', start: 'top 95%',
+  trigger: '.footer-sign', start: 'top 85%',
   onEnter: () => $('#f-cct').classList.add('lit'),
   onLeaveBack: () => $('#f-cct').classList.remove('lit'),
 });
+if (!reduced) gsap.fromTo('.footer-photo img', { scale: 1.2, yPercent: -6 }, { scale: 1, yPercent: 0, ease: 'none', scrollTrigger: { trigger: '.footer', start: 'top bottom', end: 'top top', scrub: 0.4 } });
 if (!reduced) gsap.from('.footer-call', { y: 40, autoAlpha: 0, duration: 1.1, ease: 'power4.out', scrollTrigger: { trigger: '.footer', start: 'top 80%' } });
 $('#to-top').addEventListener('click', () => scrollTo(0));
 

@@ -1,0 +1,166 @@
+---
+// The menu as a real book: scrolling turns the pages (see scripts/book.ts). Without scripts, or with reduced
+// motion, the same pages lie side by side as plain cards.
+import { cafe, menu } from '../data/cafe';
+import Photo from './Photo.astro';
+import Mark from './Mark.astro';
+import Hindi from './Hindi.astro';
+
+const order = (what: string) => `${cafe.whatsapp}?text=${encodeURIComponent(`Hi CCT! I'd like to order: ${what}`)}`;
+const sizes = '(max-width: 760px) 86vw, 440px';
+// leaf k carries the dishes of page k on its front and the photo of the next page on its back
+const leaves = menu.map((m, i) => ({ m, n: i + 1, next: menu[i + 1] }));
+---
+<div class="book-scroll" id="book-scroll" style={`--turns:${menu.length + 1}`}>
+  <div class="book-pin">
+    <div class="book-stage">
+      <div class="book" id="book" style={`--leaves:${menu.length + 1}`}>
+        <div class="board" aria-hidden="true"></div>
+        <div class="page last">
+          <div class="inner pg pg-end">
+            <p class="pg-no">Hungry already?</p>
+            <h3>Tell us the table, or the address.</h3>
+            <p class="pg-note">Dine in, pick up, or have it brought to you. Today's prices and the full list are one message away.</p>
+            <a class="btn" href={order('')} target="_blank" rel="noopener">Order on WhatsApp</a>
+            <a class="pg-call" href={cafe.phoneHref}>or call {cafe.phoneDisplay}</a>
+          </div>
+        </div>
+        <i class="cast" aria-hidden="true"></i>
+
+        <div class="leaf cover" data-leaf>
+          <div class="face front">
+            <div class="inner pg-cover">
+              <span class="cv-frame" aria-hidden="true"></span>
+              <Mark word label="CCT Cafe" class="cv-mark" />
+              <Hindi word="menu" text="मेनू" class="cv-hi" />
+              <p>Menu</p>
+            </div>
+          </div>
+          <div class="face back"><div class="inner pg-photo"><Photo name={menu[0].photo} alt={menu[0].alt} sizes={sizes} /><p>{menu[0].caption}</p></div></div>
+        </div>
+
+        {leaves.map(({ m, n, next }) => (
+          <div class="leaf" data-leaf>
+            <div class="face front">
+              <div class="inner pg">
+                <div class="pg-pic"><Photo name={m.photo} alt={m.alt} sizes={sizes} /></div>
+                <p class="pg-no">{String(n).padStart(2, '0')}</p>
+                <h3>{m.cat}</h3>
+                <p class="pg-note">{m.note}</p>
+                <ul>{m.items.map((it) => <li><span>{it.name}</span>{it.price && <><i aria-hidden="true"></i><b>{it.price}</b></>}</li>)}</ul>
+                <a class="pg-order" href={order(m.cat)} target="_blank" rel="noopener">Order from this page</a>
+              </div>
+            </div>
+            <div class="face back">
+              {next
+                ? <div class="inner pg-photo"><Photo name={next.photo} alt={next.alt} sizes={sizes} /><p>{next.caption}</p></div>
+                : <div class="inner pg-photo"><Photo name="maggi" alt="A fork lifting Maggi noodles from a plate on a wooden table" sizes={sizes} /><p>Maggi, at any hour</p></div>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+    <nav class="book-tabs" id="book-tabs" aria-label="Menu pages">
+      {menu.map((m, i) => <button type="button" data-page={i + 1}>{m.cat}</button>)}
+    </nav>
+  </div>
+</div>
+
+<style is:global>
+  /* ---------- plain cards (no script / reduced motion) ---------- */
+  .book { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 22px; width: min(1280px, 100% - 2 * var(--pad)); margin-inline: auto; }
+  .book .leaf { display: contents; }
+  .book .page.last { order: 1; }
+  .book .board, .book .cast, .book .pg-pic, .book .bend { display: none; }
+  .book .inner { position: relative; height: 100%; min-height: 380px; overflow: hidden; }
+  .book-tabs { display: none; }
+
+  .pg, .pg-photo { background: #f6ead0; color: #2c1a10; }
+  .pg { --u: clamp(13px, calc(var(--pw, 400px) * 0.036), 17px); display: flex; flex-direction: column; padding: calc(var(--pw, 400px) * 0.1) calc(var(--pw, 400px) * 0.1) calc(var(--pw, 400px) * 0.075); font-size: var(--u); }
+  .pg::before { content: ''; position: absolute; inset: calc(var(--pw, 400px) * 0.04); border: 1px solid rgba(150, 100, 40, 0.5); outline: 1px solid rgba(150, 100, 40, 0.25); outline-offset: 3px; pointer-events: none; }
+  .pg-no { font-family: var(--display); font-size: 1.15em; color: #9c3a22; }
+  .pg h3 { font-family: var(--display); font-size: calc(var(--pw, 400px) * 0.092); line-height: 1.05; letter-spacing: -0.012em; margin: 0.25em 0 0.3em; color: #5a1324; text-wrap: balance; }
+  .pg-note { color: rgba(44, 26, 16, 0.82); line-height: 1.5; max-width: 32ch; }
+  .pg ul { list-style: none; margin: auto 0; padding: 0.6em 0; display: grid; }
+  .pg li { display: flex; align-items: baseline; gap: 0.7em; padding: 0.55em 0; border-bottom: 1px solid rgba(120, 80, 40, 0.24); font-size: 1.12em; font-weight: 600; }
+  .pg li i { flex: 1; }
+  .pg li b { color: #9c3a22; font-weight: 700; white-space: nowrap; }
+  .pg-order { align-self: flex-start; font-weight: 700; color: #9c3a22; text-decoration: none; border-bottom: 2px solid currentColor; padding: 0.35em 0 0.15em; }
+  .pg-end { justify-content: center; align-items: flex-start; gap: 0.9em; }
+  .pg-end .btn { margin-top: 0.8em; background: #9c3a22; color: #fff6e4; }
+  .pg-end .btn::before { background: #5a1324; }
+  .pg-end .btn:hover, [data-theme='day'] .pg-end .btn:hover { color: #fff6e4; }
+  [data-theme='day'] .pg-end .btn::before { background: #5a1324; }
+  .pg-call { color: #5a1324; font-weight: 600; text-underline-offset: 4px; }
+  .pg-photo { padding: calc(var(--pw, 400px) * 0.045); display: flex; flex-direction: column; }
+  .pg-photo img { width: 100%; flex: 1; min-height: 0; height: 0; object-fit: cover; }
+  .pg-photo p { padding-top: 0.7em; font-family: var(--display); font-size: clamp(13px, calc(var(--pw, 400px) * 0.038), 17px); color: #5a1324; }
+  .pg-cover { display: grid; justify-items: center; align-content: center; gap: calc(var(--pw, 400px) * 0.05); color: #e9c67a; background: radial-gradient(120% 90% at 30% 15%, #1c5a43, #0f3b2c 55%, #08261b); }
+  .cv-frame { position: absolute; inset: 5%; border: 2px solid #c8962e; outline: 1px solid rgba(233, 198, 122, 0.5); outline-offset: 5px; }
+  .pg-cover .cv-mark { width: 66%; }
+  .pg-cover .cv-hi { width: 30%; opacity: 0.95; }
+  .pg-cover p { font-family: var(--display); font-size: calc(var(--pw, 400px) * 0.05); letter-spacing: 0.04em; }
+
+  /* ---------- the bound book ---------- */
+  .is-book .book-scroll { height: calc(100svh + var(--turns) * 62svh); }
+  .is-book .book-pin { position: sticky; top: 0; height: 100vh; height: 100svh; display: grid; grid-template-rows: 1fr auto; overflow: clip; }
+  .is-book .book-stage { position: relative; perspective: 2400px; perspective-origin: 50% 30%; min-height: 0; }
+  .is-book .book {
+    --ph: min(72vh, 660px, calc((50vw - var(--pad)) * 1.36)); --pw: calc(var(--ph) / 1.36);
+    display: block; position: absolute; left: 50%; top: 50%; width: 0; height: var(--ph); margin: calc(var(--ph) / -2 + 22px) 0 0;
+    transform-style: preserve-3d; transform: translateX(var(--shift, 0px)) rotateX(var(--tilt, 9deg));
+  }
+  .is-book .book .inner { position: absolute; left: 0; top: 0; width: var(--pw); height: var(--ph); min-height: 0; }
+  .is-book .page, .is-book .leaf, .is-book .board { position: absolute; left: 0; top: 0; width: var(--pw); height: var(--ph); }
+  .is-book .leaf { display: block; transform-origin: 0 50%; transform-style: preserve-3d; }
+  .is-book .page.last { box-shadow: 2px 1px 0 #e6d6b4, 4px 2px 0 #cdb88e, 6px 3px 0 #ecdcba, 8px 4px 0 #c8b184; }
+  .is-book .board { display: block; inset: auto; left: -4px; top: -9px; width: calc(var(--pw) + 16px); height: calc(var(--ph) + 18px); border-radius: 2px 6px 6px 2px; background: #0c3325; box-shadow: 0 40px 70px -20px rgba(0, 0, 0, 0.65); transform: translateZ(-3px); }
+  .is-book .face { position: absolute; inset: 0; overflow: hidden; -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+  .is-book .face.back { transform: rotateY(180deg); }
+  .is-book .cover .face { inset: -9px -10px -9px 0; border-radius: 2px 6px 6px 2px; background: #0c3325; }
+  .is-book .cover .face.back { inset: -9px 0 -9px -10px; border-radius: 6px 2px 2px 6px; }
+  .is-book .cover .face.front .inner { width: calc(var(--pw) + 10px); height: calc(var(--ph) + 18px); }
+  .is-book .cover .face.back .inner { left: 10px; top: 9px; }
+  /* the gutter: pages dip towards the spine */
+  .is-book .leaf:not(.cover) .face.front .inner::after, .is-book .page .inner::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to right, rgba(70, 40, 16, 0.42), rgba(70, 40, 16, 0.12) 5%, transparent 15%, transparent 86%, rgba(70, 40, 16, 0.08)); }
+  .is-book .face.back .inner::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to left, rgba(70, 40, 16, 0.42), rgba(70, 40, 16, 0.12) 5%, transparent 15%); }
+  .is-book .cast { display: block; position: absolute; top: 0; left: calc(var(--pw) * -1); width: calc(var(--pw) * 2); height: var(--ph); pointer-events: none; opacity: var(--o, 0); background: radial-gradient(60% 80% at var(--x, 50%) 50%, rgba(30, 14, 4, 0.55), transparent 75%); }
+  /* a leaf in flight: strips, each hinged on the one before, so the paper really curves */
+  .is-book .book .bend { display: block; position: absolute; left: 0; top: 0; width: 0; height: 100%; transform-style: preserve-3d; visibility: hidden; }
+  .is-book .strip { position: absolute; left: var(--sw); top: 0; width: var(--sw); height: 100%; transform-origin: 0 50%; transform-style: preserve-3d; }
+  .is-book .bend > .strip { left: 0; }
+  .is-book .strip > .half { position: absolute; top: 0; left: 0; width: calc(100% + 0.7px); height: 100%; overflow: hidden; -webkit-backface-visibility: hidden; backface-visibility: hidden; }
+  .is-book .strip > .half.b { transform: rotateY(180deg); left: -0.35px; }
+  .is-book .strip > .half > .inner { left: calc(var(--sw) * var(--i) * -1); }
+  .is-book .strip > .half.b > .inner { left: calc(var(--sw) * (var(--i) + 1) - var(--pw)); }
+  .is-book .strip > .half > s { position: absolute; inset: 0; background: linear-gradient(to right, rgba(29, 13, 4, var(--d, 0)), rgba(29, 13, 4, var(--e, 0))); }
+  .is-book .strip > .half.b > s { background: linear-gradient(to left, rgba(29, 13, 4, var(--d, 0)), rgba(29, 13, 4, var(--e, 0))); }
+  .is-book .leaf.turning > .face { visibility: hidden; }
+  .is-book .leaf.turning > .bend { visibility: visible; }
+  .is-book .leaf.gone { visibility: hidden; }
+  [data-theme='night'] .is-book .pg, [data-theme='night'] .is-book .pg-photo { background: #eddfc0; }
+
+  .is-book .book-tabs { position: relative; z-index: 2; display: flex; justify-content: center; gap: 6px 26px; padding: 0 var(--pad) clamp(18px, 3.4vh, 34px); flex-wrap: wrap; }
+  .book-tabs button { border: 0; background: none; padding: 8px 2px; cursor: pointer; font-size: 0.92rem; font-weight: 600; color: var(--ink-3); border-bottom: 2px solid transparent; transition: color 0.3s, border-color 0.3s; }
+  .book-tabs button.on { color: var(--ink); border-color: var(--gold); }
+
+  @media (max-width: 760px), (max-aspect-ratio: 1/1) {
+    /* one page at a time: the photo moves onto the page itself, turned pages leave to the left */
+    .is-book .book { --ph: min(calc(100svh - 190px), 148vw, 820px); --pw: min(86vw, calc(var(--ph) / 1.42), 560px); --tilt: 4deg; margin-top: calc(var(--ph) / -2 + 26px); }
+    .is-book .book-scroll { height: calc(100svh + var(--turns) * 56svh); }
+    .is-book .book .pg-pic { display: block; margin: calc(var(--pw) * -0.055) calc(var(--pw) * -0.055) calc(var(--pw) * 0.05); flex: 1 1 0; min-height: 0; overflow: hidden; }
+    .is-book .book .pg-pic img { width: 100%; height: 100%; object-fit: cover; }
+    .is-book .pg ul { margin: 0.3em 0 0.7em; padding: 0; }
+    .is-book .pg { --u: clamp(13px, calc(var(--pw) * 0.042), 19px); }
+    .is-book .pg li { padding: 0.42em 0; }
+    .is-book .book-tabs { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; gap: 22px; padding-bottom: calc(82px + env(safe-area-inset-bottom)); }
+    .is-book .book-tabs::-webkit-scrollbar { display: none; }
+    .book-tabs button { white-space: nowrap; flex: 0 0 auto; }
+  }
+  /* short phones: the photo and the dishes matter more than the small print */
+  @media (max-width: 760px) and (max-height: 720px) {
+    .is-book .leaf .pg-no, .is-book .leaf .pg-note { display: none; }
+    .is-book .pg h3 { font-size: calc(var(--pw) * 0.08); margin: 0 0 0.2em; }
+    .is-book .pg li { padding: 0.28em 0; }
+  }
+</style>

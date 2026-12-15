@@ -18,6 +18,7 @@ const css = (['day', 'night'] as const).map((m) => {
 }).join('');
 const fall = [[12, 0, 11], [29, -4, 13], [47, -8, 12], [66, -2, 14], [84, -6, 11.5]];
 ---
+<noscript><style is:inline>#loader, .hud-skip, .scroll-cue, .hud { display: none !important; } .journey { height: 100svh !important; } .stage { background-image: url(/media/entrance.webp) !important; } .stage canvas { display: none; } .chapter.is-hero, .chapter.is-hero::before { visibility: visible !important; opacity: 1 !important; } .chapter.is-hero * { opacity: 1 !important; }</style></noscript>
 <div class="loader gate" id="loader" role="status" aria-label="Opening the cafe">
   <style is:inline set:html={css}></style>
   <div class="g-zoom" id="ld-zoom"><div class="g-shot">
@@ -33,6 +34,9 @@ const fall = [[12, 0, 11], [29, -4, 13], [47, -8, 12], [66, -2, 14], [84, -6, 11
 
 <style is:global>
   .gate { position: fixed; inset: 0; z-index: 300; overflow: hidden; contain: strict; color: #fbf3df; background: #2a120b; transition: opacity 0.6s ease; }
+  /* if the scripts never arrive, the page opens by itself */
+  .gate:not(.run) { animation: g-out 0.6s 25s both; }
+  @keyframes g-out { to { opacity: 0; visibility: hidden; } }
   /* same box as the 3D stage (the large viewport), so photograph and live picture line up to the pixel */
   .g-zoom { position: absolute; top: 0; left: 0; width: 100%; height: 100vh; height: 100lvh; animation: g-push 16s cubic-bezier(0.22, 0.6, 0.4, 1) both; will-change: transform; }
   @keyframes g-push { to { transform: scale(1.08); } }

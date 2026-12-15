@@ -2,6 +2,7 @@
 // live gate when the cafe is ready, and gets out of the way early for anyone who only wants the menu.
 export function createLoader(o: { reduced: boolean; onOpen: (shot: { quick: boolean; zoom: number }) => void; onSkip: () => void }) {
   const root = document.getElementById('loader')!, note = document.getElementById('ld-note')!, skip = document.getElementById('ld-skip') as HTMLButtonElement, push = document.getElementById('ld-zoom')!;
+  root.classList.add('run'); // scripts are here: the stylesheet's own way out (GateLoader.astro) is not needed
   const lamps = Array.from(root.querySelectorAll<HTMLElement>('.g-flame'));
   // lit from the two ends towards the middle, the way they are set out
   const order = lamps.map((_, i) => i).sort((a, b) => Math.abs(b - 3) - Math.abs(a - 3));

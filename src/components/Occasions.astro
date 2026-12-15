@@ -1,0 +1,71 @@
+---
+// One gate, dressed for different days: each photograph rises over the last inside the same arch.
+import { cafe, occasions } from '../data/cafe';
+import Photo from './Photo.astro';
+const ask = `${cafe.whatsapp}?text=${encodeURIComponent("Hi CCT! I'd like to plan a function. Date: , number of guests: ")}`;
+---
+<section class="occ" id="occasions" style={`--n:${occasions.length}`}>
+  <div class="occ-pin">
+    <div class="wrap occ-grid">
+      <div class="occ-copy">
+        <p class="eyebrow">Functions</p>
+        <h2 class="display">One gate,<br /><em>every occasion</em></h2>
+        <ol class="occ-list">
+          {occasions.map((o, i) => <li class={i === 0 ? 'on' : ''}><h3>{o.title}</h3><p>{o.line}</p></li>)}
+        </ol>
+        <a class="btn" href={ask} target="_blank" rel="noopener">Plan yours on WhatsApp</a>
+      </div>
+      <div class="occ-arch">
+        <div class="occ-mask">
+          {occasions.map((o) => <figure><Photo name={o.photo} alt={o.alt} sizes="(max-width: 860px) 92vw, 46vw" /></figure>)}
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<style is:global>
+  .occ { background: var(--bg-2); transition: background-color 0.6s var(--ease); }
+  .occ-pin { padding: clamp(90px, 10vw, 140px) 0; }
+  .occ-grid { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(30px, 6vw, 100px); align-items: center; }
+  .occ-copy { display: grid; gap: 22px; justify-items: start; }
+  .occ-list { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 18px; }
+  .occ-list h3 { font-family: var(--display); font-size: clamp(1.5rem, 2.2vw, 2.1rem); line-height: 1.15; }
+  .occ-list p { color: var(--ink-2); }
+  .occ-arch { position: relative; }
+  .occ-mask { display: grid; gap: 14px; }
+  .occ-mask figure { margin: 0; overflow: hidden; }
+  .occ-mask img { width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; }
+  /* with scripts: pinned, one picture over another */
+  .is-occ.occ { height: calc(100svh + (var(--n) - 1) * 80svh); }
+  .is-occ .occ-pin { position: sticky; top: 0; height: 100vh; height: 100svh; padding: 0; display: grid; align-items: center; overflow: hidden; }
+  .is-occ .occ-list { position: relative; width: 100%; min-height: 5.6em; border-top: 1px solid var(--line-2); padding-top: 18px; display: block; }
+  .is-occ .occ-list::before { content: ''; position: absolute; left: 0; top: -2px; height: 3px; width: 100%; background: var(--gold); transform: scaleX(var(--p, 0)); transform-origin: 0 50%; }
+  .is-occ .occ-list li { position: absolute; left: 0; right: 0; opacity: 0; transform: translateY(14px); transition: opacity 0.45s var(--ease), transform 0.6s var(--ease); }
+  .is-occ .occ-list li.on { opacity: 1; transform: none; transition-delay: 0.12s; }
+  .is-occ .occ-mask { position: relative; display: block; width: min(100%, calc(74svh * 0.78)); aspect-ratio: 0.78; margin-inline: auto; clip-path: url(#mehrab); }
+  .is-occ .occ-mask figure { position: absolute; inset: 0; will-change: transform; }
+  .is-occ .occ-mask figure:not(:first-child) { transform: translateY(101%); }
+  .is-occ .occ-mask img { width: 100%; height: 100%; aspect-ratio: auto; will-change: transform; }
+  @media (max-height: 480px) {
+    .is-occ .occ-mask { width: min(100%, 64svh); }
+    .occ-copy { gap: 10px; }
+    .occ .display { font-size: 2.1rem; }
+    .is-occ .occ-list { min-height: 4.6em; padding-top: 10px; }
+  }
+  @media (max-width: 860px) and (min-height: 481px) {
+    .occ-grid { grid-template-columns: 1fr; gap: 24px; }
+    .is-occ .occ-grid { grid-template-rows: auto auto; }
+    .is-occ .occ-arch { order: -1; }
+    .is-occ .occ-mask { width: min(78vw, calc(44svh * 0.84)); aspect-ratio: 0.84; }
+    .occ-copy { gap: 12px; }
+    .is-occ .occ-pin { padding: 64px 0 calc(78px + env(safe-area-inset-bottom)); }
+    .is-occ .occ-list { min-height: 4.9em; padding-top: 12px; }
+    .occ .display { font-size: clamp(2rem, 9vw, 2.9rem); }
+  }
+  @media (max-width: 860px) and (min-height: 481px) and (max-height: 720px) {
+    .is-occ .occ-mask { width: min(78vw, calc(35svh * 0.84)); }
+    .is-occ .occ-pin { padding-top: 40px; }
+    .occ .eyebrow { display: none; }
+    .is-occ .occ-grid { gap: 14px; }
+  }
+</style>

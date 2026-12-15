@@ -3,7 +3,11 @@ import Layout from '../layouts/Layout.astro';
 import Mark from '../components/Mark.astro';
 import GateLoader from '../components/GateLoader.astro';
 import Photo from '../components/Photo.astro';
-import { cafe, chapters, menu, reviews, gallery, spaces } from '../data/cafe';
+import Hindi from '../components/Hindi.astro';
+import MenuBook from '../components/MenuBook.astro';
+import ArchWindow from '../components/ArchWindow.astro';
+import Occasions from '../components/Occasions.astro';
+import { cafe, chapters, reviews, gallery, spaces } from '../data/cafe';
 
 const segs = chapters.length - 1;
 const roman = (n: number) => {
@@ -161,6 +165,9 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
       </div>
     </section>
 
+    <!-- ================= THROUGH THE ARCH ================= -->
+    <ArchWindow />
+
     <!-- ================= SPACES ================= -->
     <section id="spaces" class="spaces">
       <div class="wrap spaces-grid">
@@ -188,36 +195,18 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
       </div>
     </section>
 
-    <!-- ================= MENU: stacked cards ================= -->
+    <!-- ================= MENU: a book that turns as you scroll ================= -->
     <section id="menu" class="menu">
-      <div class="wrap">
-        <header class="menu-head">
-          <p class="eyebrow">The menu</p>
-          <h2 class="display">Comfort food,<br /><em>at any hour</em></h2>
-          <p class="menu-lede">Our guests' favourites, from momos to midnight shakes. The full menu and today's prices are at the counter, or a message away on WhatsApp.</p>
-        </header>
-        <div class="stack">
-          {menu.map((m, i) => (
-            <article class="menu-card" style={`--i:${i}`} data-card>
-              <div class="mc-left">
-                <span class="mc-no">Nº {String(i + 1).padStart(2, '0')}</span>
-                <h3>{m.cat}</h3>
-                <p>{m.note}</p>
-              </div>
-              <ul class="mc-items">
-                {m.items.map((it) => (
-                  <li><span>{it}</span><i aria-hidden="true"></i><small>Ask</small></li>
-                ))}
-              </ul>
-            </article>
-          ))}
-        </div>
-        <div class="menu-foot">
-          <a class="btn" href={cafe.whatsapp} target="_blank" rel="noopener">Order on WhatsApp</a>
-          <a class="link-arrow" href={cafe.phoneHref}>Or call {cafe.phoneDisplay}</a>
-        </div>
-      </div>
+      <header class="wrap menu-head">
+        <div><p class="eyebrow">The menu</p>
+        <h2 class="display">Comfort food,<br /><em>at any hour</em></h2></div>
+        <p class="menu-lede">Our guests' favourites, page by page. Turn to what you want and order it straight from the page.</p>
+      </header>
+      <MenuBook />
     </section>
+
+    <!-- ================= OCCASIONS ================= -->
+    <Occasions />
 
     <!-- ================= FILM ================= -->
     <section id="film" class="film" aria-label="Real footage of the cafe">
@@ -350,8 +339,9 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
 
   <!-- ================= FOOTER ================= -->
   <footer class="footer" id="footer">
+    <div class="footer-photo"><Photo name="gate-night" alt="The CCT gate glowing in the dark" /></div>
     <div class="wrap footer-top">
-      <p class="footer-call">Hungry at 2 a.m.?<br /><em>We're open.</em></p>
+      <p class="footer-call">Hungry at 2&nbsp;a.m.?<br /><em>We're open.</em></p>
       <div class="footer-actions">
         <a class="btn" href={cafe.phoneHref}>{cafe.phoneDisplay}</a>
         <a class="link-arrow" href={cafe.whatsapp} target="_blank" rel="noopener">WhatsApp</a>
@@ -386,12 +376,20 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
     <div class="footer-sign" aria-hidden="true">
       <span class="f-cct" id="f-cct"><Mark word /></span>
     </div>
+    <p class="footer-hi"><Hindi word="tag1" text="परिवार का साथ" /><Hindi word="tag2" text="CCT के साथ" /></p>
     <div class="wrap footer-base">
       <p>© {year} {cafe.name}, Chomu</p>
       <p class="f-script">Family Restro &amp; Cafe</p>
       <button type="button" class="to-top" id="to-top">Back to the gate ↑</button>
     </div>
   </footer>
+
+  <!-- always within thumb's reach on phones, once the walk is over -->
+  <nav class="act" id="act" aria-label="Quick contact">
+    <a href={cafe.phoneHref}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h3l1.5 4-2 1.5a12 12 0 0 0 6 6l1.5-2 4 1.5v3a2 2 0 0 1-2 2A16 16 0 0 1 4.500 5.500a2 2 0 0 1 2-2z" /></svg>Call</a>
+    <a class="main" href={cafe.whatsapp} target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500a8.500 8.500 0 0 0-7.300 12.800L3.500 20.500l4.300-1.100A8.500 8.500 0 1 0 12 3.500z" /></svg>Order</a>
+    <a href={cafe.mapsUrl} target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.500-6-6.500-11a6.500 6.500 0 0 1 13 0c0 5-6.500 11-6.500 11z" /><circle cx="12" cy="10" r="2.300" /></svg>Directions</a>
+  </nav>
 
   <!-- Lightbox -->
   <dialog class="lightbox" id="lightbox" aria-label="Photo viewer">
