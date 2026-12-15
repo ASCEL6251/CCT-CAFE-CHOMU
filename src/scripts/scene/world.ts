@@ -8,7 +8,15 @@
 import * as THREE from 'three';
 import * as T from './textures';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { ModelBatch, surface, seatGeom, buildInstances } from './assets';
+import { ModelBatch, surface, seatGeom, thin } from './assets';
+import { Batch } from './kit';
+import { buildNeta, heritageMaterials, type SiteKit } from './neta';
+import { buildDecor, emblem, foliage } from './heritage';
+import { buildArcades } from './arcade';
+import { buildGarden, type TreeBase } from './garden';
+import { createLawn } from './lawn';
+import { buildScooter } from './scooter';
+import { buildGate } from './gate';
 import { Crowd, type Act, type PersonSpec } from './crowd';
 import type { loadAssets } from './assets';
 
@@ -22,27 +30,6 @@ export interface Pin {
   caption: string;
   img: string;
   pos: THREE.Vector3;
-}
-
-/** Collects instances of one geometry+material and emits them as instanced meshes (chunked when heavy). */
-class Batch {
-  private mats: THREE.Matrix4[] = [];
-  private cols: THREE.Color[] = [];
-  private dummy = new THREE.Object3D();
-  constructor(private geo: THREE.BufferGeometry, private mat: THREE.Material) {}
-  add(x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, ry = 0, color?: THREE.ColorRepresentation, rx = 0, rz = 0) {
-    const d = this.dummy;
-    d.position.set(x, y, z);
-    d.rotation.set(rx, ry, rz);
-    d.scale.set(sx, sy, sz);
-    d.updateMatrix();
-    this.mats.push(d.matrix.clone());
-    this.cols.push(new THREE.Color(color ?? 0xffffff));
-    return this;
-  }
-  build(parent: THREE.Object3D) {
-    buildInstances(parent, this.geo, this.mat, this.mats, this.cols);
-  }
 }
 
 /** All point-like light sources (fairy lights, bulbs, lamps) rendered in ONE additive draw call. */
@@ -96,7 +83,7 @@ class Glows {
 
 export interface Stair { o: THREE.Vector3; d: THREE.Vector3; run: number; rise: number; steps: number; half: number }
 
-export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: boolean; assets: Assets; lightBudget?: number }) {
+export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: boolean; phone?: boolean; gate?: boolean; assets: Assets; lightBudget?: number }) {
   const root = new THREE.Group();
   scene.add(root);
   const glows = new Glows();
@@ -129,27 +116,30 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     brick: L({ map: T.brickTexture([8, 2]) }),
     stripes: L({ color: 0xc9ccd3 }),
     tent: L({ color: 0x8f978c, side: THREE.DoubleSide }),
-    glass: new THREE.MeshLambertMaterial({ color: 0x9fc7d8, transparent: true, opacity: 0.18, depthWrite: false }),
+    glass: new THREE.MeshLambertMaterial({ color: 0xd9e6e2, transparent: true, opacity: 0.085, depthWrite: false }),
     warmPanel: new THREE.MeshBasicMaterial({ color: 0xffe2b0 }),
     chalk: L({ map: T.chalkboardTexture(), emissive: 0xffffff, emissiveIntensity: 0.0 }),
     pot: L({ color: 0x9fd8c2 }),
     blueBin: L({ color: 0x2f6fd6 }),
     cooler: L({ color: 0xf2f2f2 }),
     tableWood: L({ color: 0x6b4a32 }),
+    outer: L({ color: 0xb8735a }),
   };
+  /** one clock for everything the wind moves: leaves, cloth, pennants, grass */
+  const wind = { value: 0 };
+  const turf = createLawn({ map: opts.assets.textures.lawn.map, normal: opts.assets.textures.lawn.normal, wind, tier: opts.low ? 'weak' : opts.phone ? 'phone' : 'full' });
   {
     const X = opts.assets.textures;
     const m = M as Record<string, THREE.Material>;
     m.paver = surface(X.patterned_paving_02, 2, 30);
-    m.grass = surface(X.sparse_grass, 12, 16, { color: 0xb8c49a });
-    m.gardenGrass = surface(X.sparse_grass, 5, 20, { color: 0x9fbf7f });
-    m.turf = surface(X.sparse_grass, 8, 3, { color: 0x8fd07a });
+    m.grass = turf.groundMaterial(1);
+    m.gardenGrass = turf.groundMaterial(0.35);
+    m.turf = surface(X.lawn, 8.8, 3.5, { color: new THREE.Color(0.82, 0.98, 0.8) });
     m.stone = surface(X.slate_floor, 1, 1);
     m.slatWall = surface(X.corrugated_iron_02, 4, 1, { color: 0xb5bac2, metalness: 0.4, roughness: 0.7 });
     m.darkSlat = surface(X.corrugated_iron_02, 6, 1, { color: 0x3a4250, metalness: 0.3 });
     m.white = surface(X.white_planks_clean, 1, 1);
     m.tableWood = surface(X.old_wood_floor, 1, 1, { color: 0x8a6244, roughness: 0.55 });
-    m.ground = surface(X.sparse_grass, 40, 50, { color: 0x8a8a70 });
   }
   (M.chalk as THREE.MeshLambertMaterial).emissiveMap = (M.chalk as THREE.MeshLambertMaterial).map;
   (M.chalk as THREE.MeshLambertMaterial).emissiveIntensity = 0.26;
@@ -236,12 +226,12 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
       c.copy(grassA).lerp(grassB, THREE.MathUtils.smoothstep(n1, 0.35, 0.7));
       c.lerp(dry, THREE.MathUtils.smoothstep(n2, 0.45, 0.7) * 0.7);
       c.lerp(soil, THREE.MathUtils.smoothstep(fbm2(x * 0.09 + 4, z * 0.09), 0.58, 0.72) * 0.85);
-      cols.push(c.r * 1.85, c.g * 1.85, c.b * 1.85); // texture is dark; lift it to sunlit grass/soil
+      cols.push(c.r * 1.5, c.g * 1.05, c.b * 1.6); // dry farmland beyond the walls, quieter than the watered lawn
     }
     tGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
     tGeo.computeVertexNormals();
   }
-  const ground = new THREE.Mesh(tGeo, surface(opts.assets.textures.sparse_grass, 140, 140, { vertexColors: true }));
+  const ground = new THREE.Mesh(tGeo, surface(opts.assets.textures.lawn, 190, 190, { vertexColors: true }));
   root.add(ground);
 
   // road in front of the plot
@@ -266,12 +256,13 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
   // arrival plaza pavers
   const plaza = mesh(plane, M.paver, 0, 0.015, 12, 30, 22);
   plaza.rotation.x = -Math.PI / 2;
-  plaza.material = surface(opts.assets.textures.square_brick_paving, 10, 7);
+  plaza.material = surface(opts.assets.textures.square_brick_paving, 10, 7, { color: new THREE.Color(1.5, 1.12, 0.88) });
   // garden beds
-  for (const sx of [-1, 1]) {
-    const bed = mesh(plane, M.gardenGrass, sx * 7, 0.01, -21, 11, 46);
+  const beds = [-1, 1].map((sx) => {
+    const bed = mesh(plane, M.gardenGrass, sx * 7.3, 0.01, -21, 11.6, 46);
     bed.rotation.x = -Math.PI / 2;
-  }
+    return bed;
+  });
   // lawn
   const lawn = mesh(plane, M.grass, 0, 0.01, -64, 27, 40);
   lawn.rotation.x = -Math.PI / 2;
@@ -279,20 +270,60 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
   // ---------- helpers ----------
   // ---------- real CC0 props (Poly Haven) + baked ez-tree trees ----------
   const A = opts.assets;
-  const leafHook = (m: THREE.Material) => {
-    const k = m.clone() as THREE.MeshStandardMaterial;
-    k.envMapIntensity = 0.25;
+  const dayHooks: ((t: number) => void)[] = [];
+  // the shrub model ships with yellow autumn leaves; a watered garden in Chomu is green all year
+  {
+    const leafOf = (t: Assets['trees'][keyof Assets['trees']]) => t.parts.map((p) => p.material as THREE.MeshStandardMaterial).find((m) => m.alphaTest)!;
+    const bush = leafOf(A.trees.bush_b), green = leafOf(A.trees.broad_a);
+    const map = bush.map!.clone();
+    map.source = green.map!.source;
+    map.needsUpdate = true;
+    bush.map = map;
+  }
+  const leafHook = (tree: { size: THREE.Vector3 }, petal?: number, lime = false) => (m: THREE.Material) => {
+    const k = foliage(m, tree.size.y, wind, petal, lime) as THREE.MeshStandardMaterial;
+    if (k.alphaTest && petal === undefined) k.color.setRGB(1.35, 1.5, 1.15); // sun through the leaves
     return k;
   };
+  /** the one photo-scanned sofa, re-upholstered: keeps its folds and wear, takes a new colour */
+  const dye = (hex: number) => (m: THREE.Material) => {
+    const k = m.clone() as THREE.MeshStandardMaterial, c = new THREE.Color(hex);
+    k.roughness = 1; k.envMapIntensity = 0.5;
+    k.onBeforeCompile = (s) => { s.uniforms.uDye = { value: c }; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uDye;').replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = uDye * clamp(0.45 + dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) * 9.0, 0.4, 1.5);'); };
+    k.customProgramCacheKey = () => 'dye';
+    return k;
+  };
+  const bases: TreeBase[] = [];
+  /** trunk radius at the ground, measured from the model */
+  const trunkR = (m: (typeof A.trees)['broad_a']) => {
+    const part = m.parts.find((p) => !(p.material as THREE.MeshStandardMaterial).alphaTest)!, q = part.geometry.attributes.position as THREE.BufferAttribute, v = new THREE.Vector3(), low = m.box.min.y + m.size.y * 0.06, d: number[] = [];
+    for (let i = 0; i < q.count; i++) { v.fromBufferAttribute(q, i).applyMatrix4(part.matrix); if (v.y < low) d.push(Math.hypot(v.x, v.z)); }
+    d.sort((a, b) => a - b); // the middle value: a low branch or a stray root must not count as trunk
+    return Math.min(d[d.length >> 1] ?? 0, m.size.y * 0.028);
+  };
+  const barkOf = (m: (typeof A.trees)['broad_a']) => m.parts.map((p) => p.material).find((x) => !(x as THREE.MeshStandardMaterial).alphaTest)!;
+  const rootBark = { broad: foliage(barkOf(A.trees.broad_a), 1e4, wind, undefined, true), pine: foliage(barkOf(A.trees.pine_a), 1e4, wind) };
+  // the same four trees at the detail their distance deserves: what stands in the garden keeps its full crown
+  const k = opts.low ? 0.5 : opts.phone ? 0.7 : 1;
+  const LOD = {
+    pineA: thin(A.trees.pine_a, 0.35 * k, k), pineC: thin(A.trees.pine_c, 0.35 * k, k), pineFar: thin(A.trees.pine_a, 0.06, 0.34 * k),
+    broadIn: thin(A.trees.broad_a, 0.4 * k, k), broadFar: thin(A.trees.broad_a, 0.1, 0.34 * k),
+    bush: thin(A.trees.bush_b, 0.16, 0.7 * k), bushFar: thin(A.trees.bush_b, 0.05, 0.22),
+  };
   const MB = {
-    pineA: new ModelBatch(A.trees.pine_a, { materialHook: leafHook }),
-    pineC: new ModelBatch(A.trees.pine_c, { materialHook: leafHook }),
-    broad: new ModelBatch(A.trees.broad_a, { materialHook: leafHook }),
-    bush: new ModelBatch(A.trees.bush_b, { materialHook: leafHook }),
+    pineA: new ModelBatch(LOD.pineA, { materialHook: leafHook(A.trees.pine_a) }),
+    pineC: new ModelBatch(LOD.pineC, { materialHook: leafHook(A.trees.pine_c) }),
+    pineFar: new ModelBatch(LOD.pineFar, { materialHook: leafHook(A.trees.pine_a) }),
+    broad: new ModelBatch(LOD.broadFar, { materialHook: leafHook(A.trees.broad_a) }),
+    broadIn: new ModelBatch(LOD.broadIn, { materialHook: leafHook(A.trees.broad_a, undefined, true) }), // the garden's own trees, limewashed
+    bush: new ModelBatch(LOD.bush, { materialHook: leafHook(A.trees.bush_b) }),
+    wood: new ModelBatch(LOD.bushFar, { materialHook: (m) => { const k = leafHook(A.trees.bush_b)(m); k.userData.noShadow = true; return k; } }), // the far woodland
+    boug: new ModelBatch(LOD.bush, { materialHook: leafHook(A.trees.bush_b, 0xd61f7c) }), // bougainvillea
+    bougO: new ModelBatch(LOD.bush, { materialHook: leafHook(A.trees.bush_b, 0xf0762a) }),
     shrub: new ModelBatch(A.models.shrub_03),
     shrubB: new ModelBatch(A.models.shrub_04),
     fern: new ModelBatch(A.models.fern_02),
-    sofaNavy: new ModelBatch(A.models.sofa_02, { tint: 0x5a78d8 }),
+    sofaNavy: new ModelBatch(A.models.sofa_02, { materialHook: dye(0x1d4a8c) }),
     sofaWood: new ModelBatch(A.models.painted_wooden_sofa),
     table: new ModelBatch(A.models.WoodenTable_02),
     roundTable: new ModelBatch(A.models.round_wooden_table_01),
@@ -354,7 +385,10 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     const useC = rand() > 0.5;
     const m = useC ? A.trees.pine_c : A.trees.pine_a;
     const sc = (4.6 * s) / m.size.y;
-    (useC ? MB.pineC : MB.pineA).add(x, terrainH(x, z), z, rand() * 6, sc);
+    const inside = plotDist(x, z) === 0;
+    if (inside) (useC ? MB.pineC : MB.pineA).add(x, terrainH(x, z), z, rand() * 6, sc);
+    else MB.pineFar.add(x, terrainH(x, z), z, rand() * 6, (4.6 * s) / A.trees.pine_a.size.y);
+    if (inside) bases.push({ x, z, r: trunkR(m) * sc, seat: false, bark: rootBark.pine });
     if (lights) {
       const H = m.size.y * sc, R = (Math.max(m.size.x, m.size.z) / 2) * sc * 0.82;
       const n = opts.low ? 22 : 40;
@@ -369,7 +403,9 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
   };
 
   const broadTree = (x: number, z: number, s = 1) => {
-    MB.broad.add(x, terrainH(x, z), z, rand() * 6, (6.2 * s) / sz(A.trees.broad_a).y * (0.9 + rand() * 0.2));
+    const sc = (6.2 * s) / sz(A.trees.broad_a).y * (0.9 + rand() * 0.2);
+    MB.broadIn.add(x, 0.02, z, rand() * 6, sc);
+    bases.push({ x, z, r: trunkR(A.trees.broad_a) * sc, seat: true, bark: rootBark.broad });
   };
 
   const flowerBush = (x: number, z: number, s = 1) => {
@@ -479,7 +515,9 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
   // a phone lights only the few that matter for the current view, instead of all of them per pixel.
   const lampData: { pos: THREE.Vector3; color: number; base: number; dist: number }[] = [];
   const pointLight = (x: number, y: number, z: number, col: number, intensity: number, dist: number) => {
-    lampData.push({ pos: new THREE.Vector3(x, y, z), color: col, base: intensity, dist });
+    const d = { pos: new THREE.Vector3(x, y, z), color: col, base: intensity, dist };
+    lampData.push(d);
+    return d;
   };
 
   // ======================================================================
@@ -755,10 +793,6 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     LB.woodDark.add(x0 + 0.9, UP - 0.1, sz0 - 0.1, 1.6, 0.12, 1.3); // landing at the top
 
     // signage + planting
-    const signM = new THREE.MeshBasicMaterial({ map: T.signTexture('Library & Reading Room'), transparent: true, depthWrite: false, toneMapped: false, color: 0xcfc6b8 });
-    // kept clear of the white bridge, which leaves the terrace at z 4.85..6.35
-    const sign = mesh(plane, signM, x1 + 0.34, G + 0.42, LZ - 1.05, 3.7, 0.7, 1, Math.PI / 2);
-    void sign;
     for (let i = 0; i < 5; i++) MB.bush.add(x1 + 0.8 + rand() * 0.4, 0, z0 + 0.4 + i * 1.3, rand() * 6, 0.32);
 
     Object.values(LB).forEach((b) => b.build(root));
@@ -883,7 +917,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
         bridgeBal.add(mid.x, mid.y + 0.5, mid.z, 0.025, 0.95, 0.025);
         if (i % 6 === 0) {
           bridgePost.add(mid.x, mid.y + 0.55, mid.z, 0.1, 1.1, 0.1);
-          if (i % 12 === 0) glows.add(mid.x, mid.y + 1.15, mid.z, 0xffcf8a, 0.6, false);
+          if (i % 12 === 0) glows.add(mid.x, mid.y + 1.15, mid.z, 0xffcf8a, 0.36, false);
         }
       }
     }
@@ -954,11 +988,26 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     for (let i = -3; i <= 3; i++) B.metal.add(cx - 1.68, 1.6, cz + i * 1.25, 0.05, 3.0, 0.05);
     mesh(box, M.glass, cx - 1.65, 1.6, cz, 0.04, 3.0, 8.6);
     // warm interior
-    const panel = mesh(plane, M.warmPanel, cx + 1.53, 1.9, cz, 8.2, 1.6, 1, -Math.PI / 2);
-    (panel.material as THREE.MeshBasicMaterial).color.set(0x8a7458);
-    B.wood.add(cx + 0.6, 0.5, cz, 1.0, 1.0, 7.6); // counter
-    B.metal.add(cx + 1.1, 1.3, cz - 2, 0.6, 0.6, 1.2); // kitchen equipment
-    B.metal.add(cx + 1.1, 1.3, cz + 1.5, 0.6, 0.6, 1.6);
+    mesh(plane, new THREE.MeshBasicMaterial({ map: T.counterWallTexture(), color: 0xc9bda8 }), cx + 1.53, 2.22, cz, 8.4, 1.64, 1, -Math.PI / 2);
+    // counter: painted front, brass rail, pale stone top
+    B.white.add(cx + 0.6, 0.5, cz, 1.0, 1.0, 7.6, 0, 0xb5563c);
+    B.white.add(cx + 0.09, 0.5, cz, 0.02, 0.62, 7.3, 0, 0xf3e2c4);
+    for (let i = 0; i < 9; i++) B.white.add(cx + 0.075, 0.5, cz - 3.28 + i * 0.82, 0.02, 0.46, 0.62, 0, i % 2 ? 0x1d5a45 : 0x8c2f22);
+    B.white.add(cx + 0.56, 1.03, cz, 1.16, 0.06, 7.7, 0, 0xfff2dc);
+    // a long shelf of jars under the boards, coffee machine, stacked cups, trays of snacks
+    B.woodLight.add(cx + 1.4, 1.44, cz, 0.26, 0.05, 8.0, 0, 0xb87a48);
+    for (let i = 0; i < (opts.low ? 18 : 34); i++) {
+      const z = cz - 3.8 + (i * 7.6) / (opts.low ? 17 : 33), h = 0.16 + ((i * 7) % 5) * 0.022, tone = [0xe0a83a, 0xb5482c, 0x6f8f3c, 0xf1dfba, 0x8a4a2a, 0xd9762a][(i * 5) % 6];
+      B.whiteCyl.add(cx + 1.4, 1.465 + h / 2, z, 0.13, h, 0.13, 0, tone);
+      B.whiteCyl.add(cx + 1.4, 1.475 + h, z, 0.1, 0.03, 0.1, 0, 0xd8a13a);
+    }
+    B.metal.add(cx + 0.85, 1.28, cz - 0.1, 0.46, 0.44, 0.9, 0, 0xffffff);
+    B.white.add(cx + 0.61, 1.36, cz - 0.1, 0.02, 0.1, 0.7, 0, 0xc8962e);
+    for (let i = 0; i < 12; i++) B.whiteCyl.add(cx + 0.8, 1.11 + (i % 4) * 0.07, cz + 0.62 + Math.floor(i / 4) * 0.13, 0.09, 0.07, 0.09, 0, i % 2 ? 0xfff6e6 : 0xb5623c);
+    for (const [dz, tone] of [[-1.3, 0xd98a2c], [-1.95, 0xb5562a], [-2.6, 0xe6bd6a]] as const) {
+      B.metal.add(cx + 0.55, 1.08, cz + dz, 0.5, 0.03, 0.5, 0, 0xffffff);
+      for (let k = 0; k < 9; k++) B.whiteCyl.add(cx + 0.41 + (k % 3) * 0.14, 1.12, cz + dz - 0.14 + Math.floor(k / 3) * 0.14, 0.12, 0.06, 0.12, 0, tone);
+    }
     // billing desk at the street end: monitor, till, cashier on a stool, a short queue
     const bz = cz + 3.2;
     B.wood.add(cx - 0.55, 0.5, bz, 0.7, 1.0, 1.5);
@@ -972,15 +1021,18 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     crowd.add({ x: cx - 1.3, y: 0, z: bz - 0.55, yaw: Math.PI / 2 - 0.3, pose: 'stand', act: 'idle' });
     // cook behind the open counter
     crowd.add({ x: cx + 1.15, y: 0, z: cz - 0.4, yaw: -Math.PI / 2, pose: 'stand', act: 'chop', look: { shirt: 0xf4f4f0, pants: 0x2a2a2a, apron: 0xf4f4f0, chefCap: true, sleeves: true } });
-    for (let i = -3; i <= 3; i += 2) glows.add(cx, 2.95, cz + i, 0xffe2b8, 0.7, false);
+    for (let i = -3; i <= 3; i += 2) glows.add(cx, 2.95, cz + i, 0xffe2b8, 0.4, false);
     pointLight(cx - 0.5, 2.5, cz, 0xffe0b0, 10, 12);
     // promo standees
-    const p1 = new THREE.MeshBasicMaterial({ map: T.posterTexture('Momos', 'steamed · fried', '#d6336c') });
-    const p2 = new THREE.MeshBasicMaterial({ map: T.posterTexture('Shakes', 'thick & cold', '#e8590c') });
+    const p1 = new THREE.MeshBasicMaterial({ map: T.posterTexture('Thick shakes', 'made to order', '/media/cafe/shakes-s.webp'), color: 0xb8b0a4 });
+    const p2 = new THREE.MeshBasicMaterial({ map: T.posterTexture('Paneer tikka', 'hot off the coals', '/media/cafe/paneer-tikka-s.webp'), color: 0xb8b0a4 });
     mesh(plane, p1, cx - 2.6, 0.9, cz - 3.6, 0.8, 1.2, 1, -Math.PI / 2 + 0.3);
     mesh(plane, p2, cx - 2.6, 0.9, cz + 3.4, 0.8, 1.2, 1, -Math.PI / 2 - 0.2);
-    B.dark.add(cx - 2.62, 0.15, cz - 3.6, 0.5, 0.3, 0.3);
-    B.dark.add(cx - 2.62, 0.15, cz + 3.4, 0.5, 0.3, 0.3);
+    for (const [dz, yaw] of [[-3.6, -Math.PI / 2 + 0.3], [3.4, -Math.PI / 2 - 0.2]] as const) { // carved easel behind each board
+      const bx = cx - 2.6 - Math.sin(yaw) * 0.035, bz2 = cz + dz - Math.cos(yaw) * 0.035;
+      B.wood.add(bx, 0.9, bz2, 0.9, 1.3, 0.05, yaw);
+      for (const s of [-0.38, 0.38]) B.wood.add(bx + Math.cos(yaw) * s, 0.14, bz2 - Math.sin(yaw) * s, 0.06, 0.28, 0.3, yaw);
+    }
   }
   // plaza dressing
   for (let i = 0; i < 7; i++) MB.bush.add(-3 + rand() * 0.6, Math.max(0, (0.5 + rand() * 0.4) - 0.5), 2 - i * 0.6, rand() * 6, 0.35);
@@ -989,16 +1041,11 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
   // ======================================================================
   // 2. GARDEN WALK  (z 0 .. -42)
   // ======================================================================
-  hedgeRow(-1.9, -1, -1.9, -8.6, 0.6, 0.5);     // gap at the kitchen pass
-  hedgeRow(-1.9, -10.8, -1.9, -15.6, 0.6, 0.5);  // gap at the dining hall entrance
-  hedgeRow(-1.9, -20.4, -1.9, -42, 0.6, 0.5);
-  hedgeRow(1.9, -1, 1.9, -11.2, 0.6, 0.5);      // gaps at both gazebo paths
-  hedgeRow(1.9, -13.4, 1.9, -22.2, 0.6, 0.5);
-  hedgeRow(1.9, -24.6, 1.9, -42, 0.6, 0.5);
+  // (clipped hedges, marigolds, river stones and the umbrella cables: see garden.ts)
   for (let z = -3; z > -42; z -= 7) {
     // keep sight-lines open toward the chalk hall (left) and gazebos (right)
-    if (z > -13 || z < -23) pineTree(-3.1, z, 0.95);
-    if (z - 3.5 > -9 || z - 3.5 < -17) pineTree(3.1, z - 3.5, 0.9);
+    if (z > -9 || z < -23) pineTree(-3.75, z, 0.95);
+    if (z - 3.5 > -9 || z - 3.5 < -17) pineTree(3.75, z - 3.5, 0.9);
     bollard(-1.65, z - 1.5);
     bollard(1.65, z - 5);
   }
@@ -1006,20 +1053,13 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     if (z > -4 || z < -24) broadTree(-5.6, z, 1.1); // keep the kitchen and hall in view
     broadTree(5.4, z - 4, 1.05);
   }
-  // pebble edging
-  for (let z = -1; z > -42; z -= 0.35) {
-    B.white.add(-1.62 + rand() * 0.04, 0.04, z, 0.14, 0.08, 0.18, rand());
-    B.white.add(1.62 + rand() * 0.04, 0.04, z, 0.14, 0.08, 0.18, rand());
-  }
   // string lights along the walk
   // small lamp posts on both sides, white-flowering shrubs between them
   for (let z = 2; z > -41; z -= 4) { // starts past the bridge trestles
     const skipL = z < -7.5 && z > -21; // kitchen pass + dining hall entrance stay open
     const skipR = (z < -10.5 && z > -14.5) || (z < -21.5 && z > -25.5); // gazebo paths
-    if (!skipL) lampPost(-2.35, z);
-    if (!skipR) lampPost(2.35, z - 2);
-    if (!skipL && z < 0) whiteFlowers(-2.7, z - 1.4, 0.9 + rand() * 0.3);
-    if (!skipR && z < 0) whiteFlowers(2.7, z - 3.2, 0.9 + rand() * 0.3);
+    if (!skipL) lampPost(-2.48, z);
+    if (!skipR) lampPost(2.48, z - 2);
   }
   // the plaza entrance: flower beds and lamps framing the start of the walk
   for (const sx of [-1, 1]) {
@@ -1028,18 +1068,18 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     whiteFlowers(sx * 2.2, 12.5, 1.0);
     lampPost(sx * 2.0, 11.0);
   }
-  pointLight(-2.6, 2.6, -8, 0x3dff7a, 10, 9);
-  pointLight(2.8, 2.6, -24, 0x3dff7a, 10, 9);
+  pointLight(-2.4, 2.6, -5.5, 0x6dff9a, 4, 6);
+  pointLight(2.8, 2.6, -24, 0x6dff9a, 4, 7);
   pointLight(0, 3.2, -14, 0xffd49a, 14, 14);
   pointLight(0, 3.2, -34, 0xffd49a, 14, 14);
   // boundary walls of the garden
-  mesh(box, M.brick, -13.5, 1.6, -20.1, 0.4, 3.2, 48.2);
-  mesh(box, M.darkSlat, 13.2, 1.6, -20.1, 0.4, 3.2, 48.2);
+  mesh(box, M.outer, -13.5, 1.4, -20.1, 0.4, 2.8, 48.2);
+  mesh(box, M.outer, 13.2, 1.4, -20.1, 0.4, 2.8, 48.2);
   for (let z = 2; z > -42; z -= 1.2) glows.add(-13.2, 3.05, z, 0xffb85c, 0.7, false);
 
   // Gazebos with navy sofas (right side)
   const gazebo = (gx: number, gz: number) => {
-    for (const [px, pz] of [[-1.7, -1.4], [1.7, -1.4], [-1.7, 1.4], [1.7, 1.4]]) B.dark.add(gx + px, 1.3, gz + pz, 0.08, 2.6, 0.08);
+    for (const [px, pz] of [[-1.7, -1.4], [1.7, -1.4], [-1.7, 1.4], [1.7, 1.4]]) { B.wood.add(gx + px, 1.3, gz + pz, 0.11, 2.6, 0.11, 0, 0xc98a5a); B.wood.add(gx + px, 0.2, gz + pz, 0.18, 0.24, 0.18, 0, 0xc98a5a); B.wood.add(gx + px, 2.5, gz + pz, 0.18, 0.12, 0.18, 0, 0xc98a5a); }
     const r1 = mesh(box, M.white, gx, 2.85, gz - 0.8, 3.8, 0.05, 1.8);
     r1.rotation.x = -0.32;
     const r2 = mesh(box, M.white, gx, 2.85, gz + 0.8, 3.8, 0.05, 1.8);
@@ -1168,8 +1208,9 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     const tile = new THREE.MeshStandardMaterial({ color: 0xb9b2a6, roughness: 0.7 });
     mesh(box, surface(X.slate_floor, 3, 2, { color: 0x9a948a }), KX, 0.06, KZ, kw, 0.12, kd);
     mesh(box, tile, kx0 + 0.08, 1.6, KZ, 0.16, 3.2, kd);                 // back wall (white tiles)
-    mesh(box, M.darkSlat, KX, 1.6, kz0 + 0.08, kw, 3.2, 0.16);           // side walls
-    mesh(box, M.darkSlat, KX, 1.6, kz1 - 0.08, kw, 3.2, 0.16);
+    const washed = new THREE.MeshStandardMaterial({ color: 0xb4614c, roughness: 0.95, envMapIntensity: 0.4 });
+    mesh(box, washed, KX, 1.6, kz0 + 0.08, kw, 3.2, 0.16);           // side walls
+    mesh(box, washed, KX, 1.6, kz1 - 0.08, kw, 3.2, 0.16);
     mesh(box, M.slatWall, KX, 3.25, KZ, kw + 0.5, 0.12, kd + 0.5);       // roof
     // front: low wall + steel pass counter (service hatch), doorway at the road end
     mesh(box, M.darkSlat, kx1 - 0.08, 0.55, KZ + 0.55, 0.16, 1.1, kd - 1.2);
@@ -1189,8 +1230,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     for (let k = 0; k < 5; k++) B.food.add(KX + 0.6 + (rand() - 0.5) * 0.6, 1.0, KZ - 0.6 + k * 0.4, 0.13, 0.1, 0.13, 0, [0xd94a2a, 0x6aa84f, 0xf2c14e][k % 3]);
     for (const y of [1.5, 1.95]) B.wood.add(kx0 + 0.25, y, KZ, 0.3, 0.04, kd - 0.8); // shelves
     pointLight(KX, 2.6, KZ, 0xffe6c8, 6, 8);
-    const ks = mesh(plane, new THREE.MeshBasicMaterial({ map: T.signTexture('CCT Kitchen'), transparent: true, depthWrite: false, toneMapped: false, color: 0xcfc6b8 }), kx1 + 0.02, 2.9, KZ, 3.6, 0.68, 1, Math.PI / 2);
-    void ks;
+    // the "CCT Kitchen" board is raised lettering, built in heritage.ts
     // chefs on the line + one at the island + one calling orders at the pass
     const chef = { shirt: 0xf4f4f0, pants: 0x2a2a2a, apron: 0xf4f4f0, chefCap: true, sleeves: true };
     crowd.add({ x: kx0 + 1.3, y: 0.12, z: kz0 + 1.4, yaw: -Math.PI / 2, pose: 'stand', act: 'stir', look: chef });
@@ -1221,6 +1261,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
   // 3. THE GATEWAY (z = -44)
   // ======================================================================
   const GZ = -44;
+  const emblemMap = emblem(opts.assets.logo, opts.low ? 256 : 512);
   {
     // --- posts: concrete plinth, four vertical timber slats, horizontal battens behind ---
     for (const sx of [-1, 1]) {
@@ -1260,21 +1301,11 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     B.wood.add(0, RB - 0.05, GZ - RD - 0.02, RW + 0.1, 0.12, 0.08);
     B.wood.add(0, RB + RH + 0.02, GZ, RW + 0.1, 0.08, 0.14);
 
-    // --- script sign laid flat on the front slope (offset along the slope normal, never intersects) ---
-    const slopeLen = Math.hypot(RD, RH);
-    const tilt = Math.atan2(RD, RH); // angle between slope normal and +z
-    const nrm = new THREE.Vector3(0, RD, RH).normalize();
-    const mid = new THREE.Vector3(0, RB + RH / 2, GZ + RD / 2).addScaledVector(nrm, 0.03);
-    const sign = mesh(plane, new THREE.MeshBasicMaterial({ map: T.signTexture(), transparent: true, depthWrite: false, toneMapped: false, color: 0xcfc6b8 }), mid.x, mid.y, mid.z, 6.3, Math.min(1.5, slopeLen * 0.75));
-    sign.rotation.x = -tilt;
-
-    // --- CCT letters standing on the ridge ---
-    for (const x of [-0.9, 0, 0.9]) B.metal.add(x, RB + RH + 0.12, GZ, 0.05, 0.2, 0.05);
-    mesh(plane, new THREE.MeshBasicMaterial({ map: T.lettersTexture(), transparent: true, depthWrite: false, color: 0xd8d0c2, toneMapped: false }), 0, RB + RH + 0.82, GZ, 3.6, 1.35);
+    // the script on the slope and the CCT mark on the ridge are raised lettering, built in heritage.ts
     // soft halo BEHIND the letters (backlit look) instead of a flare in front of them
     glows.add(0, RB + RH + 0.8, GZ - 0.35, 0xffe2b0, 2.2, false);
     // emblem
-    mesh(new THREE.CircleGeometry(0.55, 40), new THREE.MeshBasicMaterial({ map: T.logoTexture(), color: 0xbfc3cc, toneMapped: false }), 0, 4.6, GZ + 0.06);
+    mesh(new THREE.CircleGeometry(0.55, 40), new THREE.MeshBasicMaterial({ map: emblemMap, color: 0xd8d2c6, toneMapped: false }), 0, 4.6, GZ + 0.06);
     // thin lit ring around the emblem; the face itself stays readable
     {
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.56, 0.6, 48), new THREE.MeshBasicMaterial({ color: 0xfff1d6, toneMapped: false }));
@@ -1285,37 +1316,22 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     hangingLamp(0, 3.3, GZ, 0xffe2a0);
     pointLight(0, 4.2, GZ + 3, 0xffd8a0, 16, 12);
     // corrugated side walls, the gate is the only way through
-    mesh(box, M.slatWall, -8.03, 1.8, GZ - 0.2, 11.36, 3.6, 0.3); // x -13.71 .. -2.35
-    mesh(box, M.slatWall, 8.03, 1.8, GZ - 0.2, 11.36, 3.6, 0.3);   // x 2.35 .. 13.71
+    mesh(box, M.outer, -8.03, 1.4, GZ - 0.2, 11.36, 2.8, 0.3); // x -13.71 .. -2.35
+    mesh(box, M.outer, 8.03, 1.4, GZ - 0.2, 11.36, 2.8, 0.3);   // x 2.35 .. 13.71
     // corner posts where the gate walls meet the garden and lawn walls
-    for (const sx of [-1, 1]) B.dark.add(sx * 13.55, 1.9, GZ - 0.2, 0.36, 3.8, 0.36);
+    for (const sx of [-1, 1]) mesh(box, M.outer, sx * 13.55, 1.9, GZ - 0.2, 0.36, 3.8, 0.36);
     // flowering bushes framing the gate
     flowerBush(-3.3, GZ + 1.2, 1.15);
     flowerBush(3.4, GZ + 1.2, 1.2);
     flowerBush(-5, GZ + 1.4, 0.9);
     flowerBush(5.2, GZ + 1.2, 0.95);
-    // tower speakers (no sound on the site — just set dressing)
-    for (const sx of [-4.6, -3.7]) {
-      B.dark.add(sx, 0.75, GZ + 3.2, 0.8, 1.5, 0.6);
-      B.metalCyl.add(sx, 0.55, GZ + 3.51, 0.5, 0.02, 0.5, 0, 0x222222, Math.PI / 2);
-      B.metalCyl.add(sx, 1.2, GZ + 3.51, 0.28, 0.02, 0.28, 0, 0x222222, Math.PI / 2);
-    }
     for (const sx of [-1, 1]) glows.add(sx * 1.2, 0.15, GZ + 2.4, 0xffcc80, 1.6, false);
   }
 
   // ======================================================================
   // 4. THE LAWN (z -46 .. -72)
   // ======================================================================
-  // stepping stone path (two staggered columns)
-  for (let i = 0; i < 26; i++) {
-    const z = -45.5 - i * 1.0;
-    const off = i % 2 ? 0.28 : -0.28;
-    B.stone.add(-0.42 + off * 0.3, 0.03, z, 0.75, 0.06, 0.82, (rand() - 0.5) * 0.08);
-    B.stone.add(0.42 + off * 0.3, 0.03, z - 0.3, 0.75, 0.06, 0.7, (rand() - 0.5) * 0.08);
-  }
-  // side path to the left (like the video)
-  for (let i = 0; i < 9; i++) B.stone.add(-1.4 - i * 0.9, 0.03, -70.5 + i * 0.12, 0.75, 0.06, 0.6, 0.2);
-
+  // (the pale slabs across it are laid in garden.ts)
   // spiral umbrella planters
   const umbrellaPlanter = (x: number, z: number, s = 1) => {
     const blue = 0x9fb2ff;
@@ -1409,15 +1425,15 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
   cart(6.8, -64, -1.9);
 
   // lawn boundary: concrete panel wall (left), brick wall + LED strip + warehouse (right)
-  mesh(box, M.slatWall, -13.5, 1.8, -65.1, 0.3, 3.6, 42.2);
+  mesh(box, M.outer, -13.5, 1.4, -65.1, 0.3, 2.8, 42.2);
   mesh(box, M.brick, 13.2, 2.2, -65.1, 0.5, 4.4, 42.2);
   // back boundary wall behind the pavilion closes the plot
-  mesh(box, M.slatWall, -0.15, 1.8, -86.1, 27.3, 3.6, 0.3);
+  mesh(box, M.outer, -0.15, 1.4, -86.1, 27.3, 2.8, 0.3);
   // corner posts at the back
-  B.dark.add(-13.5, 1.9, -86.1, 0.36, 3.8, 0.36);
-  B.dark.add(13.2, 1.9, -86.1, 0.5, 4.5, 0.5);
+  mesh(box, M.outer, -13.5, 1.9, -86.1, 0.36, 3.8, 0.36);
+  mesh(box, M.outer, 13.2, 1.9, -86.1, 0.5, 4.5, 0.5);
   // fill the strips between the pavilion and the side walls
-  for (const sx of [-1, 1]) mesh(box, M.darkSlat, sx * 12.0, 1.65, -84.1, 3.2, 3.3, 0.25);
+  for (const sx of [-1, 1]) mesh(box, M.outer, sx * 12.0, 1.65, -84.1, 3.2, 3.3, 0.25);
   const ware = mesh(box, M.stripes, 15, 7, -64, 0.4, 6, 40);
   const stripeTex = (() => {
     const c = document.createElement('canvas');
@@ -1453,17 +1469,17 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
   const DECK_Y = 3.3;
   {
     // ground floor
-    mesh(box, M.darkSlat, 0, 1.65, PZ - 4.1, 21, 3.3, 0.3);
+    mesh(box, M.outer, 0, 1.65, PZ - 4.1, 21, 3.3, 0.3);
     B.white.add(0, 0.05, PZ, 20, 0.1, 8);
     // deck slab + edge beam
     B.dark.add(0, DECK_Y - 0.1, PZ, 21, 0.25, 8.4);
     // supports
     for (let x = -10; x <= 10; x += 4) B.dark.add(x, DECK_Y / 2, PZ + 4, 0.18, DECK_Y, 0.18);
     // artificial turf on the deck
-    const turf = mesh(plane, M.turf, 0, DECK_Y + 0.04, PZ, 20.6, 8.2);
+    const turf = mesh(plane, M.turf, 0, DECK_Y + 0.055, PZ, 20.6, 8.2);
     turf.rotation.x = -Math.PI / 2;
     // colourful picket fence at ground level
-    fence(-10, PZ + 5.2, 10, PZ + 5.2, 0.95, [0xe03131, 0xf59f00, 0x2f9e44, 0x1c7ed6, 0x7048e8, 0xf06595, 0xfcc419, 0x12b886], [-1.3, 1.3], 0.22);
+    fence(-10, PZ + 5.2, 10, PZ + 5.2, 0.95, [0xa8412a, 0xf3ead6, 0x1d5a45, 0xf3ead6], [-1.3, 1.3], 0.22);
     // ground-floor dining
     for (const x of [-7, -3.5, 3.5, 7]) {
       table(x, PZ + 0.5, 1.4, 0.8, 0.76, 'wood');
@@ -1471,14 +1487,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
       chair(x + 0.5, PZ - 0.2, 0, true);
       chair(x, PZ + 1.25, Math.PI, true);
     }
-    // air coolers
-    B.cooler.add(-9.2, 0.9, PZ - 3.3, 0.8, 1.8, 0.6);
-    B.cooler.add(9.2, 0.9, PZ - 3.3, 0.8, 1.8, 0.6);
-    B.dark.add(-9.2, 1.4, PZ - 2.99, 0.6, 0.5, 0.02);
-    B.dark.add(9.2, 1.4, PZ - 2.99, 0.6, 0.5, 0.02);
-    // blue bin
-    mesh(cyl, M.blueBin, -10.6, 0.45, PZ + 5.6, 0.6, 0.9, 0.6);
-    for (const x of [-6, 0, 6]) hangingLamp(x, 2.7, PZ - 1, 0xffc070);
+    for (const x of [-6, 0, 6]) hangingLamp(x, 2.05, PZ - 1, 0xffc070);
     pointLight(0, 2.6, PZ + 1, 0xffb870, 26, 13);
     for (const sx of [-6, 6]) glows.add(sx, 0.15, PZ + 5.8, 0xffcc80, 2, false);
 
@@ -1525,7 +1534,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     B.white.add(-5.7, fy + 0.85, PZ + 4.1, 9.2, 0.06, 0.06);
     B.white.add(5.7, fy + 0.85, PZ + 4.1, 9.2, 0.06, 0.06);
     // logo discs on the deck fence
-    const logoM = new THREE.MeshBasicMaterial({ map: T.logoTexture(), transparent: true });
+    const logoM = new THREE.MeshBasicMaterial({ map: emblemMap });
     for (const sx of [-5.5, 5.5]) mesh(new THREE.CircleGeometry(0.42, 32), logoM, sx, fy + 0.55, PZ + 4.2);
 
     // tent: poles + hip roof + scalloped valance
@@ -1533,7 +1542,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
       for (const dz of [-3.9, 3.9]) B.whiteCyl.add(x, DECK_Y + 1.45, PZ + dz, 0.07, 2.9, 0.07);
     }
     const roofGeo = new THREE.CylinderGeometry(0.5, 1, 1.4, 4, 1, false);
-    const tentRoof = new THREE.Mesh(roofGeo, M.tent);
+    const tentRoof = new THREE.Mesh(roofGeo, new THREE.MeshStandardMaterial({ map: T.shamianaTexture(), side: THREE.DoubleSide, roughness: 0.95, envMapIntensity: 0.5 }));
     tentRoof.position.set(0, DECK_Y + 3.55, PZ);
     tentRoof.rotation.y = Math.PI / 4;
     tentRoof.scale.set(15.6, 1, 6.3);
@@ -1555,28 +1564,13 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     mesh(plane, valM, 10.7, vy, PZ, 8.5, 0.62, 1, Math.PI / 2);
     // warm bulbs along the valance
     stringLights(new THREE.Vector3(-10.4, vy + 0.25, PZ + 4.15), new THREE.Vector3(10.4, vy + 0.25, PZ + 4.15), 0.0, 48, 0xffd59a, 0.3);
-    // deck lounge furniture: wooden sofas with white cushions, pallet tables
-    sofa(-6.5, PZ - 1.2, 0, 2, 'wood', 'white', DECK_Y);
-    sofa(-6.5, PZ + 1.4, Math.PI, 2, 'wood', 'white', DECK_Y);
-    sofa(6.5, PZ - 1.2, 0, 2, 'wood', 'white', DECK_Y);
-    sofa(6.5, PZ + 1.4, Math.PI, 2, 'wood', 'white', DECK_Y);
-    sofa(-3.2, PZ - 2.8, 0.2, 1.4, 'wood', 'white', DECK_Y);
-    for (const x of [-6.5, 6.5]) {
-      B.woodLight.add(x, DECK_Y + 0.28, PZ + 0.1, 1.4, 0.08, 0.8);
-      B.woodLight.add(x, DECK_Y + 0.13, PZ + 0.1, 1.3, 0.24, 0.7);
-    }
-    for (const x of [2.5, 4]) {
-      B.woodLight.add(x, DECK_Y + 0.75, PZ - 2.8, 1.2, 0.06, 0.8);
-      B.metal.add(x, DECK_Y + 0.37, PZ - 2.8, 0.06, 0.74, 0.06);
-    }
-    B.cooler.add(-1.5, DECK_Y + 0.8, PZ - 3.6, 0.7, 1.6, 0.5);
-    for (const x of [-7, -2, 3, 8]) { B.dark.add(x, DECK_Y + 2.45, PZ, 0.3, 0.12, 0.3); glows.add(x, DECK_Y + 2.3, PZ, 0xffd28f, 0.9, false); }
-    pointLight(0, DECK_Y + 2.2, PZ, 0xffd7a0, 18, 16);
+    // (the baithak seating and the hanging brass lamps: see arcade.ts)
+    pointLight(0, DECK_Y + 2.0, PZ + 1.2, 0xffcf94, 4.5, 14);
   }
 
   // ---------- landscape around the plot: trees, undergrowth, rocks ----------
   {
-    const placeOK = (x: number, z: number, min: number) => plotDist(x, z) > min && Math.abs(z - 28.5) > 6;
+    const placeOK = (x: number, z: number, min: number) => plotDist(x, z) > min && Math.abs(z - 28.5) > 6 && !(z > 20 && z < 52 && x > -10 && x < 15); // the last part is where the opening shot stands
     const scatter = (n: number, rMin: number, rMax: number, cb: (x: number, z: number) => void) => {
       let placed = 0, guard = 0;
       while (placed < n && guard++ < n * 30) {
@@ -1614,10 +1608,10 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     belt(-30, -107, 30, -107, opts.low ? 12 : 7, 5);
     // far woodland: lighter canopies that read as trees from the aerial view
     scatter(Math.round(320 * L), 35, 280, (x, z) => {
-      MB.bush.add(x, terrainH(x, z) - 0.2, z, rand() * 6, (5.5 + rand() * 4) / sz(A.trees.bush_b).y);
+      MB.wood.add(x, terrainH(x, z) - 0.2, z, rand() * 6, (5.5 + rand() * 4) / sz(A.trees.bush_b).y);
     });
     // undergrowth along the walls and in the near fields
-    scatter(Math.round(90 * L), 1.5, 40, (x, z) => MB.bush.add(x, terrainH(x, z), z, rand() * 6, (0.7 + rand() * 0.9) / sz(A.trees.bush_b).y));
+    scatter(Math.round(90 * L), 1.5, 40, (x, z) => MB.wood.add(x, terrainH(x, z), z, rand() * 6, (0.7 + rand() * 0.9) / sz(A.trees.bush_b).y));
     scatter(Math.round(50 * L), 1.5, 30, (x, z) => MB.fern.add(x, terrainH(x, z), z, rand() * 6, 1.2 + rand() * 0.8));
 
     // rocks: jittered icosahedra, partly buried, in small clusters
@@ -1653,10 +1647,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
   for (const [x, z, r] of [[-3.2, 9, 0], [3.4, 9.5, 1], [-2.6, 1.2, 2], [2.6, 0.6, 3]] as const) MB.potted.add(x, 0, z, r, 1.1);
   for (const [x, z] of [[-2.4, -42.6], [2.4, -42.6], [-1.6, PZ_STAIRS + 0.8], [1.6, PZ_STAIRS + 0.8]]) MB.planter.add(x, 0, z, 0, 1);
   for (const [x, z] of [[-6.4, -40], [6.4, -40], [-11.5, -50], [11, -70]]) MB.ceramic.add(x, 0, z, rand() * 6, 1.4);
-  for (let z = -2; z > -41; z -= opts.low ? 6 : 3.2) {
-    MB.fern.add(-2.4 - rand() * 1.5, 0, z, rand() * 6, 1.3);
-    MB.fern.add(2.4 + rand() * 1.5, 0, z - 1.5, rand() * 6, 1.3);
-  }
+  for (let z = -3; z > -41; z -= opts.low ? 7 : 4) { if (z < -24) MB.fern.add(-4.6 - rand() * 0.8, 0, z, rand() * 6, 1.1); if (z < -26) MB.fern.add(4.1 + rand() * 0.5, 0, z - 2.2, rand() * 6, 1.1); }
   for (let i = 0; i < 6; i++) MB.shrubB.add(-12 + rand() * 1.5, 0, -50 - i * 5, rand() * 6, 1.4);
   for (let i = 0; i < 5; i++) {
     const z = -48 - i * 5;
@@ -1664,6 +1655,29 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     glows.add(1.5, sz(A.models.wooden_lantern_01).y * 0.45, z, 0xffc070, 1.1, false);
   }
   for (const [x, z] of [[-6.5, PZ - 2.6], [6.5, PZ - 2.6], [9.4, PZ + 3.4], [-9.4, PZ + 3.4]]) MB.potted.add(x, DECK_Y, z, rand() * 6, 0.9);
+
+  // bougainvillea over the walls and round the buildings
+  {
+    const H = sz(A.trees.bush_b).y;
+    const put = (x: number, z: number, h: number, orange = false, y = 0) => (orange ? MB.bougO : MB.boug).add(x, y, z, (x * 7 + z * 3) % 6, h / H);
+    for (const [x, z, h, o] of [[-5.0, 7.9, 1.7, 0], [-11.9, 7.9, 2.6, 0], [4.7, 8.6, 1.5, 0], [12.6, 8.4, 2.8, 1], [-12.4, -5.6, 3.0, 0], [-12.5, -13.2, 3.0, 1], [-12.5, -24.6, 3.2, 0], [-12.4, -33, 3.1, 0], [12.2, -6.5, 3.0, 0], [12.2, -17.6, 3.0, 1], [12.3, -28, 3.2, 0], [12.2, -37, 3.0, 0], [-3.7, GZ + 0.9, 3.1, 0], [3.8, GZ + 0.9, 3.1, 0], [-6.4, GZ + 0.8, 2.4, 1], [6.5, GZ + 0.8, 2.4, 1], [-3.6, GZ - 1.4, 2.6, 0], [3.6, GZ - 1.4, 2.6, 0], [-12.2, -52, 3.2, 0], [12, -55, 3.2, 1], [-12.2, -71, 3.0, 1], [11.8, -70, 3.0, 0]] as const) put(x, z, h, !!o);
+  }
+  const kit: SiteKit = {
+    root, assets: A, low: opts.low, wind,
+    glow: (x, y, z, c, size, tw) => glows.add(x, y, z, c, size, tw ?? false),
+    lamp: pointLight,
+    onDay: (f) => { dayHooks.push(f); },
+  };
+  const HM = heritageMaterials(kit);
+  buildNeta(kit, HM);
+  buildArcades(kit, HM, { gateZ: GZ, pavZ: PZ, deckY: DECK_Y });
+  const { umbrellas, strings } = buildDecor(kit, HM, { gateZ: GZ, pavZ: PZ, deckY: DECK_Y, kitchen: { x: KX + 2.75, z: KZ } });
+  const garden = buildGarden(kit, HM, { trees: bases, umbrellas });
+  for (const [a, b, sag] of strings) { const pts = Array.from({ length: 25 }, (_, i) => { const p = a.clone().lerp(b, i / 24); p.y -= Math.sin((i / 24) * Math.PI) * sag; return p; }); garden.wires.add(pts, 0.006, 0x4a4038); }
+  garden.wires.build(kit);
+  buildScooter(kit, 4.75, -8.5, 2.2);
+  const gate = opts.gate === false ? null : buildGate(kit, HM, A.logo);
+  root.add(turf.group);
 
   Object.values(B).forEach((b) => b.build(root));
   Object.values(MB).forEach((b) => b.build(root));
@@ -1710,7 +1724,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
     const mat = m.material as THREE.MeshStandardMaterial;
-    if (mat.transparent && !mat.alphaTest) return;
+    if (m.userData.noShadow || mat.userData.noShadow || (mat.transparent && !mat.alphaTest)) return;
     m.castShadow = true;
     m.receiveShadow = true;
     if (mat.alphaTest && mat.map) m.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: mat.map, alphaTest: mat.alphaTest });
@@ -1898,13 +1912,14 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     starMat.opacity = 0.7 * (1 - t);
     hemi.color.setRGB(L(0.35, 0.78, t), L(0.42, 0.86, t), L(0.6, 1.0, t));
     hemi.groundColor.setRGB(L(0.16, 0.42, t), L(0.12, 0.36, t), L(0.08, 0.26, t));
-    hemi.intensity = L(2.0, 2.4, t);
-    moon.intensity = 0.9 * (1 - t);
-    ambient.intensity = L(1.0, 0.35, t);
-    sun.intensity = 7 * t;
+    hemi.intensity = L(2.7, 1.9, t);
+    moon.intensity = 1.5 * (1 - t);
+    ambient.intensity = L(1.3, 0.3, t);
+    sun.intensity = 8.6 * t;
     lampDim = L(1, 0.12, t);
     applyLamps();
     glowMat.uniforms.uBright.value = L(1, 0.12, t);
+    for (const f of dayHooks) f(t);
   };
   const followSun = (cam: THREE.Vector3) => {
     sun.position.set(cam.x + SUN_DIR.x * 45, cam.y + SUN_DIR.y * 45, cam.z + SUN_DIR.z * 45);
@@ -1941,6 +1956,9 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
   const applyLamps = () => {
     for (const s of slots) s.light.intensity = lampData[s.lamp].base * lampDim * s.fade;
   };
+  // by day the lamps hardly show, yet each one is paid for on every pixel: keep only the nearest few burning
+  let full = true;
+  const setLampsFull = (on: boolean) => { full = on; slots.forEach((s, k) => { s.light.visible = on || k < 3; }); };
   const assign = (s: (typeof slots)[number], i: number) => {
     const d = lampData[i];
     s.lamp = i;
@@ -1964,14 +1982,15 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     }
     const order = Array.from(lampScore.keys()).sort((a, b) => lampScore[b] - lampScore[a]);
     wanted.clear();
-    for (let k = 0; k < budget; k++) wanted.add(order[k]);
+    const use = full ? slots : slots.slice(0, 3);
+    for (let k = 0; k < use.length; k++) wanted.add(order[k]);
     if (snap) {
       let k = 0;
-      for (const i of wanted) { assign(slots[k], i); slots[k].fade = 1; k++; }
+      for (const i of wanted) { assign(use[k], i); use[k].fade = 1; k++; }
     } else {
       const step = Math.min(1, dt / 0.35);
-      const free = [...wanted].filter((i) => !slots.some((s) => s.lamp === i));
-      for (const s of slots) {
+      const free = [...wanted].filter((i) => !use.some((s) => s.lamp === i));
+      for (const s of use) {
         if (wanted.has(s.lamp)) s.fade = Math.min(1, s.fade + step);
         else if (s.fade > 0) s.fade = Math.max(0, s.fade - step);
         else if (free.length) assign(s, free.shift()!);
@@ -1982,7 +2001,13 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
 
   let lastT = 0;
   return {
+    lawn: turf,
+    gate,
+    /** photograph what stands on the grass; call once, when everything is built (see lawn.ts) */
+    bakeGround: (renderer: THREE.WebGLRenderer) => turf.bake(renderer, scene, [ground, lawn, ...beds]),
     updateLights,
+    setLampsFull,
+    lampsFull: () => full,
     stairs,
     crowdSpecs: crowd.list,
     seatSpots,
@@ -1991,6 +2016,7 @@ export function buildWorld(scene: THREE.Scene, opts: { pixelRatio: number; low: 
     physSky,
     update(time: number) {
       glowMat.uniforms.uTime.value = time;
+      wind.value = time;
       const dt = Math.min(0.05, Math.max(0, time - lastT));
       lastT = time;
       if (fish.m) {

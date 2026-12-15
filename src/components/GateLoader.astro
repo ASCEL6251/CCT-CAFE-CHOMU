@@ -1,0 +1,61 @@
+---
+// The opening. While the cafe is being built the visitor stands before its haveli gate: a photograph of the real 3D
+// gate (src/scripts/scene/gate.ts, taken with scripts/gate-poster.mjs) with living flames on the seven clay lamps,
+// lit one by one as things load. When everything is ready the live gate takes the photograph's place, its doors
+// swing in and the camera walks through to the first stop. Timing: src/scripts/loader.ts, the shot: journey.ts.
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import Hindi from './Hindi.astro';
+import shots from '../data/gate.json';
+
+const wide = shots['day-wide'].lamps, tall = shots['day-tall'].lamps;
+// the file's own fingerprint in its address, so a new photograph is never mixed with an old cached one
+const url = (n: string, x: string) => `/media/gate/${n}.${x}?v=${createHash('sha1').update(readFileSync(`public/media/gate/${n}.${x}`)).digest('hex').slice(0, 8)}`;
+const set = (n: string) => `image-set(url("${url(n, 'avif')}") type("image/avif"), url("${url(n, 'webp')}") type("image/webp"))`;
+const css = (['day', 'night'] as const).map((m) => {
+  const bg = (k: 'wide' | 'tall') => `background-image:url("${url(`${m}-${k}`, 'webp')}"),url("${shots[`${m}-${k}`].tiny}");background-image:${set(`${m}-${k}`)},url("${shots[`${m}-${k}`].tiny}")`;
+  return `@media (min-aspect-ratio:1/1){[data-theme='${m}'] .g-shot{${bg('wide')}}}@media not all and (min-aspect-ratio:1/1){[data-theme='${m}'] .g-shot{${bg('tall')}}}`;
+}).join('');
+const fall = [[12, 0, 11], [29, -4, 13], [47, -8, 12], [66, -2, 14], [84, -6, 11.5]];
+---
+<div class="loader gate" id="loader" role="status" aria-label="Opening the cafe">
+  <style is:inline set:html={css}></style>
+  <div class="g-zoom" id="ld-zoom"><div class="g-shot">
+    {wide.map(([x, y], i) => <i class="g-flame" style={`--wx:${x}%;--wy:${y}%;--tx:${tall[i][0]}%;--ty:${tall[i][1]}%;--d:${i}`}><b></b></i>)}
+  </div></div>
+  <div class="g-petals" aria-hidden="true">{fall.map(([x, d, t]) => <i style={`left:${x}%;animation-delay:${d}s;animation-duration:${t}s`}></i>)}</div>
+  <div class="g-say">
+    <Hindi word="padharo" text="पधारो सा, welcome" class="g-hi" />
+    <p id="ld-note">Lighting the lamps for you</p>
+    <button type="button" id="ld-skip" hidden>Skip to the menu</button>
+  </div>
+</div>
+
+<style is:global>
+  .gate { position: fixed; inset: 0; z-index: 300; overflow: hidden; contain: strict; color: #fbf3df; background: #2a120b; transition: opacity 0.6s ease; }
+  /* same box as the 3D stage (the large viewport), so photograph and live picture line up to the pixel */
+  .g-zoom { position: absolute; top: 0; left: 0; width: 100%; height: 100vh; height: 100lvh; animation: g-push 16s cubic-bezier(0.22, 0.6, 0.4, 1) both; will-change: transform; }
+  @keyframes g-push { to { transform: scale(1.08); } }
+  .g-shot { --ar: 2.4; --sh: max(100vh, 100vw / var(--ar)); position: absolute; left: 50%; top: 50%; height: var(--sh); width: calc(var(--sh) * var(--ar)); transform: translate(-50%, -50%); background-size: 100% 100%; }
+  @supports (height: 1lvh) { .g-shot { --sh: max(100lvh, 100vw / var(--ar)); } }
+  .g-flame { position: absolute; left: var(--wx); top: var(--wy); width: 0; height: 0; opacity: 0; transition: opacity 0.7s ease; }
+  .g-flame::before { content: ''; position: absolute; width: calc(var(--sh) * 0.1); height: calc(var(--sh) * 0.1); margin: calc(var(--sh) * -0.056) 0 0 calc(var(--sh) * -0.05); border-radius: 50%; background: radial-gradient(circle, rgba(255, 190, 96, 0.62), rgba(255, 140, 40, 0.2) 38%, transparent 68%); mix-blend-mode: screen; }
+  .g-flame b { position: absolute; width: calc(var(--sh) * 0.0062); height: calc(var(--sh) * 0.0165); left: calc(var(--sh) * -0.0031); bottom: calc(var(--sh) * -0.003); border-radius: 50% 50% 50% 50% / 72% 72% 28% 28%; transform-origin: 50% 100%; background: radial-gradient(ellipse at 50% 78%, #fffdf0 18%, #ffd772 48%, #ff8a1c 82%); animation: g-flicker 0.9s ease-in-out calc(var(--d) * -0.37s) infinite alternate; }
+  .g-flame.lit { opacity: 1; }
+  [data-theme='day'] .g-flame::before { opacity: 0.55; }
+  @keyframes g-flicker { from { transform: skewX(-5deg) scaleY(0.9); } 55% { transform: skewX(2deg) scaleY(1.1); } to { transform: skewX(5deg) scaleY(0.97); } }
+  .g-petals i { position: absolute; top: -3%; width: 11px; height: 8px; border-radius: 60% 40% 60% 40%; background: linear-gradient(120deg, #ffb02e, #d9560c); animation: g-fall 13s linear infinite; }
+  @keyframes g-fall { from { transform: translate3d(0, 0, 0) rotate3d(1, 0.4, 0.2, 0deg); } 50% { transform: translate3d(4vw, 54vh, 0) rotate3d(1, 0.4, 0.2, 420deg); } to { transform: translate3d(-2vw, 110vh, 0) rotate3d(1, 0.4, 0.2, 860deg); } }
+  .g-say { position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 20px calc(16px + env(safe-area-inset-bottom)); display: grid; justify-items: center; gap: 4px; text-align: center; background: linear-gradient(180deg, transparent, rgba(16, 7, 3, 0.72) 62%); transition: opacity 0.35s ease; }
+  .g-hi { height: clamp(30px, 5vh, 48px); width: auto; color: #ffe2a0; }
+  .g-say p { margin: 0; font-size: 1.05rem; font-weight: 600; }
+  .g-say button { margin-top: 2px; min-height: 44px; padding: 0 18px; background: none; border: 0; cursor: pointer; font: inherit; font-weight: 700; color: #ffe2a0; text-decoration: underline; text-underline-offset: 5px; }
+  .gate.open { opacity: 0; pointer-events: none; }
+  .gate.open .g-say { opacity: 0; }
+  @media not all and (min-aspect-ratio: 1/1) { .g-shot { --ar: 1; } .g-flame { left: var(--tx); top: var(--ty); } }
+  @media (prefers-reduced-motion: reduce) { .g-zoom, .g-flame b { animation: none; } .g-petals { display: none; } }
+
+  /* nothing is written over the shot while the visitor is walking in */
+  .nav, .hud-num, .rail, .hud-skip, .scroll-cue, .pins, .stage-shade { transition-property: opacity, transform, background-color, border-color; transition-duration: 0.7s; }
+  .is-entering :is(.nav, .hud-num, .rail, .hud-skip, .scroll-cue, .pins, .stage-shade) { opacity: 0 !important; pointer-events: none; }
+</style>

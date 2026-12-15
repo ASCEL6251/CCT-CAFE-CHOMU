@@ -1,0 +1,134 @@
+{
+ "day-wide": {
+  "tiny": "data:image/webp;base64,UklGRpgAAABXRUJQVlA4IIwAAACQBACdASokAA8APu1kqk4ppaQiKqwBMB2JagC1F8CBM7+M6M6dXKWHA1wuPiAA8obOCNDoJpz01NNu3XZkw8yWUweOVKE6pviaNy2g92CFX/sAmlqSzWfe1aRTRnCth7XtiWJuGG2sdkNrj8ElRhNb72qMHet2iS126WrGWo4UjxF68DPhCQ5oSNwAAA==",
+  "lamps": [
+   [
+    40.08,
+    85.96
+   ],
+   [
+    43.39,
+    85.96
+   ],
+   [
+    46.69,
+    85.96
+   ],
+   [
+    50,
+    85.96
+   ],
+   [
+    53.31,
+    85.96
+   ],
+   [
+    56.61,
+    85.96
+   ],
+   [
+    59.92,
+    85.96
+   ]
+  ]
+ },
+ "day-tall": {
+  "tiny": "data:image/webp;base64,UklGRogAAABXRUJQVlA4IHwAAACwBACdASoUABQAPu1mqk8ppaOiKA1RMB2JQBWGcdg2ePSnTWIat9R2Qhtt4HagAPKZdKfxuyxLaB6A+Y8dWixSi4PHOlxbktowpprsZo9vEcOv6nzU/Gf6cGLRSdwz0RvoBj/pWGh+0qOnmIX8olDoa3wE+IaW77LpuAAA",
+  "lamps": [
+   [
+    26.19,
+    85.96
+   ],
+   [
+    34.13,
+    85.96
+   ],
+   [
+    42.06,
+    85.96
+   ],
+   [
+    50,
+    85.96
+   ],
+   [
+    57.94,
+    85.96
+   ],
+   [
+    65.87,
+    85.96
+   ],
+   [
+    73.81,
+    85.96
+   ]
+  ]
+ },
+ "night-wide": {
+  "tiny": "data:image/webp;base64,UklGRpIAAABXRUJQVlA4IIYAAADQBACdASokAA8APulip02pJaOiNVgIASAdCUATplAARvM3yH/0HbEtQp0aYqyRsAD+44QlEu1teh/es62B8xKGvifK35UKSmuWnXHsCDE6onX05z2QdDF5i1/p3QRQwaPn8kmdtPgYRf1fFw+PFv/J/1K4Lt4/hPojGPt/OcxQkIIBrMAAAA==",
+  "lamps": [
+   [
+    40.76,
+    83.5
+   ],
+   [
+    43.84,
+    83.5
+   ],
+   [
+    46.92,
+    83.5
+   ],
+   [
+    50,
+    83.5
+   ],
+   [
+    53.08,
+    83.5
+   ],
+   [
+    56.16,
+    83.5
+   ],
+   [
+    59.24,
+    83.5
+   ]
+  ]
+ },
+ "night-tall": {
+  "tiny": "data:image/webp;base64,UklGRooAAABXRUJQVlA4IH4AAABQBACdASoUABQAPu1urlKppiQiqAgBMB2JQBdgAiIBDeaNaLpb3I2YmFTAAP548wyFdBgTBbCThbfaE9Zhgnknr13Hi+0u5av3elqK1zpVWcihSqsEgnZlqiZXwNmkUN+UfLWtUr8CZ1wd6s61dz+yMDrAr6LGfjx8p7uwAAA=",
+  "lamps": [
+   [
+    27.82,
+    83.5
+   ],
+   [
+    35.21,
+    83.5
+   ],
+   [
+    42.61,
+    83.5
+   ],
+   [
+    50,
+    83.5
+   ],
+   [
+    57.39,
+    83.5
+   ],
+   [
+    64.79,
+    83.5
+   ],
+   [
+    72.18,
+    83.5
+   ]
+  ]
+ }
+}

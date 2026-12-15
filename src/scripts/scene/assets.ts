@@ -3,8 +3,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 
-const BASE = '/3d-v2'; // bump the folder when assets change, so week-long caches never mix old and new files
+const BASE = '/3d-v3'; // bump the folder when assets change, so week-long caches never mix old and new files
 
 export type ModelName =
   | 'WoodenTable_02' | 'painted_wooden_chair_02' | 'plastic_monobloc_chair_01' | 'sofa_02'
@@ -55,18 +56,20 @@ function flatten(root: THREE.Object3D): Model {
   return { parts, box, size: box.getSize(new THREE.Vector3()) };
 }
 
-export async function loadAssets(renderer: THREE.WebGLRenderer, onProgress: Progress) {
+/** `small` = phones: half-size normal/roughness maps and 768 px colour maps (a quarter of the memory, no visible loss at that size) */
+export async function loadAssets(renderer: THREE.WebGLRenderer, onProgress: Progress, small = false) {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
+  await MeshoptSimplifier.ready;
   const texLoader = new THREE.TextureLoader();
   let done = 0;
   const TEX = [
-    'patterned_paving_02', 'square_brick_paving', 'sparse_grass', 'slate_floor',
+    'patterned_paving_02', 'square_brick_paving', 'lawn', 'slate_floor',
     'corrugated_iron_02', 'white_planks_clean',
-    // vintage library surfaces (JPEG)
+    // vintage library surfaces
     'terracotta_floor_tiles', 'herringbone_parquet', 'clay_roof_tiles', 'old_wood_floor',
   ];
-  const JPG = new Set(['terracotta_floor_tiles', 'herringbone_parquet', 'clay_roof_tiles', 'old_wood_floor']);
+  const texDir = small ? `${BASE}/tex/s` : `${BASE}/tex`;
   const TREES = ['pine_a', 'pine_c', 'broad_a', 'bush_b'] as const;
   const total = MODEL_NAMES.length + TEX.length + TREES.length + 1;
   const tick = () => onProgress(++done, total);
@@ -103,16 +106,16 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, onProgress: Prog
     });
   const texJobs = TEX.map(async (n) => {
     const [map, normal, rough] = await Promise.all([
-      load(`${BASE}/tex/${n}_diff.${JPG.has(n) ? 'jpg' : 'webp'}`, true),
-      load(`${BASE}/tex/${n}_nor.${JPG.has(n) ? 'jpg' : 'webp'}`, false),
-      load(`${BASE}/tex/${n}_rough.${JPG.has(n) ? 'jpg' : 'webp'}`, false).catch(() => undefined),
+      load(`${texDir}/${n}_diff.webp`, true),
+      load(`${texDir}/${n}_nor.webp`, false),
+      n === 'lawn' ? undefined : load(`${texDir}/${n}_rough.webp`, false), // grass is simply matt
     ]);
     textures[n] = { map, normal, rough };
     tick();
   });
 
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const envJob = new HDRLoader().loadAsync(`${BASE}/hdri/moonless_golf_1k.hdr`).then((hdr) => {
+  const envJob = new HDRLoader().loadAsync(`${BASE}/hdri/moonless_golf_512.hdr`).then((hdr) => {
     hdr.mapping = THREE.EquirectangularReflectionMapping;
     const env = pmrem.fromEquirectangular(hdr).texture;
     hdr.dispose();
@@ -121,15 +124,22 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, onProgress: Prog
     return env;
   });
 
-  // photographed day sky (CC0, Poly Haven 'kloofendal_48d_partly_cloudy_puresky'), tone-mapped to JPEG
-  const skyJob = texLoader.loadAsync(`${BASE}/sky/day-sky.jpg`).then((t) => {
+  // photographed day sky (CC0, Poly Haven 'kloofendal_48d_partly_cloudy_puresky'), tone-mapped to WebP
+  const skyJob = texLoader.loadAsync(`${BASE}/sky/day-sky.webp`).then((t) => {
     t.colorSpace = THREE.SRGBColorSpace;
     t.mapping = THREE.EquirectangularReflectionMapping;
     t.anisotropy = 4;
     return t;
   });
-  const [env, daySky] = await Promise.all([envJob, skyJob, ...modelJobs, ...texJobs, ...treeJobs]);
-  return { models, textures, trees, env: env as THREE.Texture, daySky: daySky as THREE.Texture };
+  // the CCT logo, drawn onto the gate emblem, the deck discs and the counter sign
+  const logoJob = new Promise<HTMLImageElement | null>((res) => {
+    const im = new Image();
+    im.onload = () => res(im);
+    im.onerror = () => res(null);
+    im.src = '/brand/cct-logo.svg';
+  });
+  const [env, daySky, logo] = await Promise.all([envJob, skyJob, logoJob, ...modelJobs, ...texJobs, ...treeJobs]);
+  return { models, textures, trees, env: env as THREE.Texture, daySky: daySky as THREE.Texture, logo: logo as HTMLImageElement | null };
 }
 
 /**
@@ -171,6 +181,43 @@ export function buildInstances(
     im.computeBoundingSphere();
     parent.add(im);
   }
+}
+
+/**
+ * A lighter copy of a tree. Bark is simplified; of the leaves a share of the whole clusters is kept and
+ * grown to cover the same crown, so from where it stands the tree looks the same and costs a fraction.
+ */
+export function thin(model: Model, bark: number, leaves: number): Model {
+  const parts = model.parts.map((p) => {
+    const src = p.geometry, pos = src.attributes.position as THREE.BufferAttribute, index = src.index;
+    if (!index) return p;
+    const idx = Uint32Array.from(index.array as ArrayLike<number>), n = pos.count;
+    const xyz = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { xyz[i * 3] = pos.getX(i); xyz[i * 3 + 1] = pos.getY(i); xyz[i * 3 + 2] = pos.getZ(i); }
+    const g = new THREE.BufferGeometry();
+    for (const k in src.attributes) g.setAttribute(k, src.attributes[k]);
+    if (!(p.material as THREE.MeshStandardMaterial).alphaTest) {
+      const goal = Math.max(60, Math.floor((idx.length * bark) / 3) * 3);
+      let out = MeshoptSimplifier.simplify(idx, xyz, 3, goal, 0.05)[0];
+      if (out.length > goal * 1.6) out = MeshoptSimplifier.simplifySloppy(idx, xyz, 3, null, goal, 0.2)[0];
+      g.setIndex(new THREE.BufferAttribute(new Uint32Array(out), 1));
+    } else {
+      // leaf cards that share vertices belong together
+      const up = new Int32Array(n).map((_, i) => i);
+      const find = (a: number) => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; };
+      for (let i = 0; i < idx.length; i += 3) { const a = find(idx[i]); up[find(idx[i + 1])] = a; up[find(idx[i + 2])] = a; }
+      const mid = new Map<number, [number, number, number, number]>();
+      for (let i = 0; i < n; i++) { const r = find(i), c = mid.get(r) ?? mid.set(r, [0, 0, 0, 0]).get(r)!; c[0] += xyz[i * 3]; c[1] += xyz[i * 3 + 1]; c[2] += xyz[i * 3 + 2]; c[3]++; }
+      const keep = new Set<number>(); let k = 0;
+      for (const r of mid.keys()) { k = (k * 16807 + 11) % 2147483647; if ((k % 1000) / 1000 < leaves) keep.add(r); }
+      const grow = Math.min(2.1, leaves ** -0.5);
+      for (let i = 0; i < n; i++) { const c = mid.get(find(i))!; for (let a = 0; a < 3; a++) { const m = c[a] / c[3]; xyz[i * 3 + a] = m + (xyz[i * 3 + a] - m) * grow; } }
+      g.setAttribute('position', new THREE.BufferAttribute(xyz, 3));
+      g.setIndex(Array.from(idx).filter((_, i) => keep.has(find(idx[i - (i % 3)]))));
+    }
+    return { ...p, geometry: g };
+  });
+  return { ...model, parts };
 }
 
 /** Collects placements of one model and builds instanced meshes per part (chunked, see buildInstances). */
@@ -219,7 +266,7 @@ export function surface(
   return new THREE.MeshStandardMaterial({
     map: c(set.map),
     normalMap: c(set.normal),
-    roughnessMap: c(set.rough),
+    ...(set.rough ? { roughnessMap: c(set.rough) } : {}),
     roughness: 1,
     metalness: 0,
     envMapIntensity: 0.4,

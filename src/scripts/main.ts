@@ -1,7 +1,7 @@
 import Lenis from 'lenis';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { createVeil, type VeilTheme } from './veil';
+import { createLoader } from './loader';
 
 gsap.registerPlugin(ScrollTrigger);
 // phones: the URL bar sliding in/out changes the viewport height on every scroll direction change.
@@ -191,16 +191,19 @@ let introDone = false;
 let wantChapter = 0;
 function showChapter(i: number) {
   wantChapter = i;
+  $('#stage').dataset.ch = String(i);
   if (!introDone) return;
   const el = chapterEls.find((c) => Number(c.dataset.i) === i) ?? null;
   if (el === activeEl) return;
   if (activeEl) {
     const prev = activeEl;
     prev.setAttribute('aria-hidden', 'true');
-    gsap.to(prev.children, { autoAlpha: 0, y: -14, filter: fine ? 'blur(4px)' : 'none', duration: 0.35, stagger: 0.03, ease: 'power2.in', overwrite: true, onComplete: () => prev.classList.remove('active') });
+    prev.classList.add('leaving');
+    gsap.to(prev.children, { autoAlpha: 0, y: -14, filter: fine ? 'blur(4px)' : 'none', duration: 0.35, stagger: 0.03, ease: 'power2.in', overwrite: true, onComplete: () => prev.classList.remove('active', 'leaving') });
   }
   activeEl = el;
   if (!el) return;
+  el.classList.remove('leaving');
   el.classList.add('active');
   el.setAttribute('aria-hidden', 'false');
   const body = el.querySelector<HTMLElement>('[data-words]');
@@ -232,108 +235,42 @@ lb.addEventListener('click', (e) => { if (e.target === lb) lb.close(); });
 $$<HTMLButtonElement>('.g-open').forEach((b) => b.addEventListener('click', () => openLightbox(b.dataset.src!, b.dataset.label!)));
 
 // ---------------- loader + 3D ----------------
-// Reference-style opening: a thin line drawing of the CCT gate draws itself while a big serif counter
-// runs to 100. When the scene is ready an "Enter" ring appears; entering zooms through the numeral
-// straight into the walkthrough.
-const loader = $('#loader');
-const bar = $('#loader-bar');
-const countEl = $('#ld-count');
-const enterBtn = $<HTMLButtonElement>('#ld-enter');
-const ldNote = $('#ld-note');
+// The haveli gate: lamps light as the cafe loads, then the doors open and the camera walks through.
 root.classList.add('is-loading');
 lenis?.stop();
-gsap.set(bar, { scaleX: 0.04 });
-gsap.set(countEl, { x: 0, y: 0, xPercent: -50, yPercent: -54 });
-const artPaths = $$<SVGPathElement>('#ld-art path');
-const draw = gsap.timeline({ paused: true });
-artPaths.forEach((path, k) => {
-  if (path.hasAttribute('stroke-dasharray')) {
-    const o = Number(getComputedStyle(path).opacity) || 1; // keep faint guide lines faint
-    gsap.set(path, { opacity: 0 });
-    draw.to(path, { opacity: o, duration: 0.2 }, 0.75);
-    return;
-  }
-  const len = Math.ceil(path.getTotalLength());
-  gsap.set(path, { strokeDasharray: len, strokeDashoffset: len });
-  draw.to(path, { strokeDashoffset: 0, duration: 0.35, ease: 'none' }, (k / artPaths.length) * 0.65);
+const freeScroll = () => { root.classList.remove('is-loading'); lenis?.start(); };
+/** once the hero has settled, fetch and decode the page's photos one by one in idle time, so nothing decodes mid-scroll */
+const warmPhotos = () => setTimeout(() => {
+  const list = [...document.querySelectorAll<HTMLImageElement>('img[loading="lazy"]')];
+  const ric = (window as any).requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200));
+  const next = () => {
+    const i = list.shift();
+    if (!i) return;
+    i.loading = 'eager';
+    i.decode().catch(() => {}).finally(() => ric(next, { timeout: 2000 }));
+  };
+  ric(next, { timeout: 2000 });
+}, 5000);
+let skipGate = false;
+const arrived = () => { root.classList.remove('is-entering'); introDone = true; showChapter(wantChapter); };
+const gate = createLoader({
+  reduced,
+  onOpen: ({ quick, zoom }) => {
+    freeScroll();
+    warmPhotos();
+    // a page reopened half-way down has no use for the opening shot
+    if (journeyApi?.hasGate && scrollY < 60) { root.classList.add('is-entering'); journeyApi.enter(quick, zoom); }
+    else { journeyApi?.skipIntro(); setTimeout(arrived, 100); }
+  },
+  onSkip: () => {
+    freeScroll();
+    skipGate = true; journeyApi?.skipIntro();
+    arrived();
+    requestAnimationFrame(() => { ScrollTrigger.refresh(); scrollTo('#menu', true); });
+    warmPhotos();
+  },
 });
-const artText = $$('#ld-art text');
-gsap.set(artText, { opacity: 0 });
-draw.to(artText, { opacity: (i: number) => (i === 0 ? 1 : 0.75), duration: 0.15, stagger: 0.04 }, 0.8);
-gsap.from(countEl, { autoAlpha: 0, duration: 1.2, ease: 'power2.out' });
-gsap.to('.ld-brand', { autoAlpha: 1, duration: 1.2, delay: 0.3, ease: 'power2.out' });
-const shown = { p: 0 };
-const paintLoad = () => {
-  countEl.textContent = String(Math.round(shown.p * 100)).padStart(3, '0');
-  draw.progress(shown.p);
-};
-const setLoad = (p: number, dur = 0.6) =>
-  gsap.to(shown, { p, duration: reduced ? 0 : dur, ease: 'power2.out', overwrite: true, onUpdate: paintLoad });
-// a little motion straight away, even before the first progress report
-setLoad(0.06, 1.2);
-// smoke veil shared by the day/night switch
-const veil = createVeil();
-const VEIL: Record<Mode, VeilTheme> = {
-  day: { color: '#f4efe6', shade: '#d6c9b3' },   // warm paper-white smoke, like morning cloud
-  night: { color: '#252838', shade: '#07080d' }, // dusk-ink smoke
-};
-let ready = false;
-let entered = false;
-const enterKeys = new Set(['Enter', ' ', 'ArrowDown', 'PageDown']);
-const intent = (e: Event) => {
-  if (e instanceof KeyboardEvent && !enterKeys.has(e.key)) return;
-  enter();
-};
-const loaderReady = () => {
-  if (ready) return;
-  ready = true;
-  gsap.to(bar, { scaleX: 1, duration: 0.5 });
-  setLoad(1, 0.9);
-  ldNote.textContent = 'The garden is lit';
-  enterBtn.disabled = false;
-  const ring = $('circle', enterBtn) as unknown as SVGCircleElement;
-  const len = 2 * Math.PI * 59;
-  gsap.timeline({ delay: reduced ? 0 : 0.7 })
-    .set(enterBtn, { visibility: 'visible' })
-    .fromTo(ring, { strokeDasharray: len, strokeDashoffset: len }, { strokeDashoffset: 0, duration: reduced ? 0 : 1.2, ease: 'power3.inOut' })
-    .fromTo(enterBtn, { autoAlpha: 0, scale: 0.92 }, { autoAlpha: 1, scale: 1, duration: 0.8, ease: 'power3.out' }, 0)
-    .call(() => { if (!entered && document.activeElement === document.body) enterBtn.focus({ preventScroll: true }); });
-  addEventListener('wheel', intent, { passive: true });
-  addEventListener('touchmove', intent, { passive: true });
-  addEventListener('keydown', intent);
-};
-function enter() {
-  if (!ready || entered) return;
-  entered = true;
-  removeEventListener('wheel', intent);
-  removeEventListener('touchmove', intent);
-  removeEventListener('keydown', intent);
-  root.classList.remove('is-loading');
-  lenis?.start();
-  gsap.timeline({ onComplete: () => loader.remove() })
-    .to('.ld-enter, .ld-brand, .ld-note, .ld-line', { autoAlpha: 0, duration: 0.45, ease: 'power2.in' })
-    .to('#ld-art', { autoAlpha: 0, scale: 1.18, duration: 1, ease: 'power2.in' }, 0)
-    // fly through the middle "0"
-    .to(countEl, { scale: reduced ? 1 : 11, autoAlpha: 0, duration: reduced ? 0.2 : 1.4, ease: 'power3.in' }, 0.05)
-    .to(loader, { autoAlpha: 0, duration: reduced ? 0.2 : 1, ease: 'power1.inOut' }, reduced ? 0 : 0.6)
-    .call(() => { introDone = true; showChapter(wantChapter); }, [], reduced ? 0.1 : 1.05);
-  // once the hero has settled, quietly fetch + decode the page's photos one by one in idle time,
-  // so nothing downloads or decodes in the middle of the walk later
-  setTimeout(() => {
-    const urls = [...new Set([...document.querySelectorAll<HTMLImageElement>('img[loading="lazy"]')].map((i) => i.currentSrc || i.src).filter(Boolean))];
-    const ric = (window as any).requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200));
-    const next = () => {
-      const u = urls.shift();
-      if (!u) return;
-      const im = new Image();
-      im.decoding = 'async';
-      im.src = u;
-      im.decode().catch(() => {}).finally(() => ric(next, { timeout: 2000 }));
-    };
-    ric(next, { timeout: 2000 });
-  }, 6000);
-}
-enterBtn.addEventListener('click', enter);
+const loaderReady = () => { if (skipGate) journeyApi?.skipIntro(); gate.open(); };
 function webglOK() {
   try {
     const c = document.createElement('canvas');
@@ -343,17 +280,17 @@ function webglOK() {
   }
 }
 
-let journeyApi: { chapterScroll(i: number): number; setMode(m: Mode, instant?: boolean): Promise<void> } | null = null;
+let journeyApi: { chapterScroll(i: number): number; setMode(m: Mode): Promise<void>; hasGate: boolean; enter(quick: boolean, zoom: number): void; skipIntro(): void } | null = null;
 const stage = $('#stage');
 const SEGS = Number(getComputedStyle($('#journey')).getPropertyValue('--segs')) || 14;
-const fallbackBg: Record<number, string> = { 0: 'entrance', 1: 'v-arrival', 2: 'v-container-kiosk', 3: 'v-arrival', 16: 'garden-walk', 17: 'v-container-kiosk', 18: 'v-gazebo-sofa', 19: 'v-chalk-dining', 20: 'entrance', 21: 'lawn-pavilion', 22: 'bullock-cart', 23: 'lawn-pavilion', 24: 'lawn-wide', 25: 'v-tent-deck', 27: 'lawn-pavilion' };
+const fallbackBg: Record<number, string> = { 0: 'entrance', 4: 'v-arrival', 5: 'v-container-kiosk', 6: 'v-arrival', 19: 'garden-walk', 20: 'v-container-kiosk', 21: 'v-gazebo-sofa', 22: 'v-chalk-dining', 23: 'entrance', 24: 'lawn-pavilion', 25: 'bullock-cart', 26: 'lawn-pavilion', 27: 'lawn-wide', 28: 'v-tent-deck', 30: 'lawn-pavilion' };
 
 // start downloading the 3D engine + scene code right away, in parallel with the fonts
 const journeyMod = webglOK() ? import('./journey') : null;
 journeyMod?.catch(() => {});
 async function boot() {
   await Promise.race([
-    Promise.all([document.fonts.load('400 96px "Bodoni Moda Variable"'), document.fonts.load('400 16px "Manrope Variable"')]),
+    Promise.all([document.fonts.load('400 96px "Young Serif"'), document.fonts.load('400 16px "Manrope Variable"'), document.fonts.load('400 40px Lobster')]),
     new Promise((r) => setTimeout(r, 1500)),
   ]);
   if (!webglOK()) return bootFallback();
@@ -365,17 +302,19 @@ async function boot() {
       pinLayer: $('#pins'),
       reducedMotion: reduced,
       mode: currentMode(),
-      onLoad: (p) => { gsap.to(bar, { scaleX: 0.1 + p * 0.85, duration: 0.3, overwrite: true }); setLoad(Math.max(shown.p, Math.min(0.99, 0.06 + p * 0.93))); },
+      onLoad: (p) => gate.progress(0.12 + p * 0.8),
+      onLost: () => { journeyApi = null; bootFallback(); },
       onChapter: (i) => showChapter(i),
       onProgress: (p) => {
         railFill.style.transform = `scaleY(${p})`;
         cue.classList.toggle('gone', p > 0.015);
         // "tap a ring" is said once, for a few seconds, the first time the walk starts
         if (!hintSaid && p > 0.04) { hintSaid = true; hint.classList.add('show'); setTimeout(() => hint.classList.remove('show'), 5200); }
-        skipBtn.classList.toggle('gone', p > 0.92 || (narrow.matches && p < 0.015));
+        skipBtn.classList.toggle('gone', p > 0.92 || p < 0.015);
       },
       onPin: (p) => { hint.classList.remove('show'); openLightbox(p.img, p.label, p.caption); },
       onReady: loaderReady,
+      onArrive: arrived,
     });
   } catch (err) {
     console.error(err);
@@ -390,7 +329,7 @@ function bootFallback() {
       const i = Math.round(s.progress * SEGS);
       railFill.style.transform = `scaleY(${s.progress})`;
       cue.classList.toggle('gone', s.progress > 0.015);
-      skipBtn.classList.toggle('gone', s.progress > 0.92 || (narrow.matches && s.progress < 0.015));
+      skipBtn.classList.toggle('gone', s.progress > 0.92 || s.progress < 0.015);
       if (fallbackBg[i]) stage.style.backgroundImage = `url(/media/${fallbackBg[i]}.webp)`;
       showChapter(i);
     },
@@ -406,7 +345,7 @@ railBtns.forEach((b) =>
   }),
 );
 skipBtn.addEventListener('click', () => scrollTo('.intro'));
-if (narrow.matches) skipBtn.classList.add('gone');
+skipBtn.classList.add('gone');
 boot();
 
 // dev-only helper for checking each camera stop: __jump(i) lands on chapter i instantly
@@ -418,48 +357,34 @@ if (import.meta.env.DEV) {
   };
 }
 
-// ---------------- day / night switch ----------------
-const dn = $('#daynight');
-let switching = false;
-async function switchMode() {
-  if (switching) return;
+// ---------------- day / night ----------------
+// The scene cross-fades while you stand in it: no cover, no second loading screen. The page's own colours
+// fade with it. Left alone, the site follows the real sun over Chomu, even if it sets during a visit.
+const dnToast = $('#dn-toast');
+let switching = false, toastT = 0;
+const say = (text: string) => { dnToast.textContent = text; dnToast.classList.add('show'); clearTimeout(toastT); toastT = window.setTimeout(() => dnToast.classList.remove('show'), 3600); };
+const labelToggles = () => $$('[data-theme-toggle]').forEach((b) => b.setAttribute('aria-label', `Switch to ${currentMode() === 'day' ? 'night' : 'day'} view`));
+async function setTheme(next: Mode, byHand: boolean) {
+  if (switching || next === currentMode()) return;
   switching = true;
-  const next: Mode = currentMode() === 'day' ? 'night' : 'day';
-  $('#dn-word').textContent = next === 'day' ? 'Day' : 'Night';
-  $('#dn-sub').textContent = next === 'day' ? 'Switching on the sun over Chomu' : 'Lighting the lamps and fairy lights';
-  // the smoke veil closes in from every edge, the world swaps under full cover, then it opens again
-  dn.className = `daynight to-${next}`;
-  veil.setTheme(VEIL[next]);
-  const parts = $$('.wm-wrap > *', dn);
-  const dnBar = $('#dn-bar');
-  const sheetWasOpen = sheetOpen;
-  const v = { p: veil.progress };
-  await gsap.timeline()
-    .set(dn, { visibility: 'visible', opacity: 1 })
-    .set(parts, { y: 18, autoAlpha: 0 })
-    .set(dnBar, { scaleX: 0, autoAlpha: 1 })
-    .to(v, { p: 1, duration: reduced ? 0.01 : 1.5, ease: 'power2.inOut', onUpdate: () => veil.set(v.p) })
-    .to(parts, { y: 0, autoAlpha: 1, duration: 0.7, stagger: 0.08, ease: 'power3.out' }, reduced ? 0 : 0.95)
-    .to(dnBar, { scaleX: 0.4, duration: 0.6, ease: 'power2.out' }, reduced ? 0 : 1.0);
-  if (sheetWasOpen) closeSheet();
+  if (byHand) { try { sessionStorage.setItem('cct-theme', next); } catch { /* private mode */ } }
+  const time = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }).format(new Date());
+  say(next === 'day' ? `Daylight at CCT. It is ${time} in Chomu` : `The lamps are lit. It is ${time} in Chomu`);
+  root.classList.add('theme-fade');
   root.dataset.theme = next;
-  try { localStorage.setItem('cct-theme', next); } catch {}
-  $$('[data-theme-toggle]').forEach((b) => b.setAttribute('aria-label', `Switch to ${next === 'day' ? 'night' : 'day'} view`));
-  // swap instantly underneath (nobody can see it), giving the GPU a beat to warm the new shaders
-  const fill = gsap.to(dnBar, { scaleX: 0.9, duration: 1.2, ease: 'power1.inOut' });
-  await Promise.all([journeyApi?.setMode(next, true) ?? Promise.resolve(), new Promise((r) => setTimeout(r, reduced ? 50 : 900))]);
-  fill.kill();
-  await gsap.timeline()
-    .to(dnBar, { scaleX: 1, duration: 0.3, ease: 'power2.out' })
-    .to(dnBar, { autoAlpha: 0, duration: 0.3 })
-    .to(parts, { y: -14, autoAlpha: 0, duration: 0.45, stagger: 0.05, ease: 'power2.in' }, 0.15)
-    .to(v, { p: 0, duration: reduced ? 0.01 : 2.0, ease: 'power2.inOut', onUpdate: () => veil.set(v.p) }, 0.35)
-    .set(dn, { visibility: 'hidden' });
-  ScrollTrigger.refresh();
+  labelToggles();
+  await Promise.all([journeyApi?.setMode(next) ?? Promise.resolve(), new Promise((r) => setTimeout(r, reduced ? 50 : 900))]);
+  root.classList.remove('theme-fade');
   switching = false;
 }
+const switchMode = () => setTheme(currentMode() === 'day' ? 'night' : 'day', true);
+setInterval(() => {
+  let chosen = null; try { chosen = sessionStorage.getItem('cct-theme'); } catch { /* private mode */ }
+  const sun = (window as any).cctSun as (() => Mode) | undefined;
+  if (!chosen && sun && journeyApi && !document.hidden) setTheme(sun(), false);
+}, 60_000);
+labelToggles();
 $$('[data-theme-toggle]').forEach((b) => {
-  b.setAttribute('aria-label', `Switch to ${currentMode() === 'day' ? 'night' : 'day'} view`);
   b.addEventListener('click', switchMode);
 });
 
@@ -506,7 +431,7 @@ if (!reduced) {
   const cards = $$('[data-card]');
   cards.forEach((card, i) => {
     if (i === cards.length - 1) return;
-    gsap.to(card, {
+    gsap.fromTo(card, { scale: 1, filter: 'brightness(1)' }, {
       scale: 0.93, filter: 'brightness(0.82)', ease: 'none',
       scrollTrigger: { trigger: cards[i + 1], start: 'top bottom', end: 'top 20%', scrub: true },
     });

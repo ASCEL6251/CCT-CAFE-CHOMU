@@ -1,0 +1,7 @@
+---
+// The CCT logo lettering, in the current text colour.
+interface Props { word?: boolean; class?: string; label?: string }
+const { word = false, class: cls = '', label } = Astro.props;
+const id = word ? 'cct-mark' : 'cct-script';
+---
+<svg class={`mark ${cls}`} viewBox={word ? '0 0 1214 456' : '0 0 1214 372'} fill="currentColor" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : 'true'}><use href={`#${id}`} width="1214" height={word ? 456 : 372} /></svg>

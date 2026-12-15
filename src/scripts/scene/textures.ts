@@ -156,7 +156,7 @@ export function signTexture(text = 'Family Restro & Cafe') {
 
 export function lettersTexture(text = 'CCT') {
   const { c, ctx } = canvas(512, 192);
-  ctx.font = '800 150px "Fraunces Variable", Georgia, serif';
+  ctx.font = '400 150px "Young Serif", Georgia, serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.shadowColor = 'rgba(255,240,200,1)';
@@ -188,12 +188,12 @@ export function logoTexture() {
   ctx.fillRect(124, 40, 8, 176);
   for (const dx of [-14, -5, 5, 14]) ctx.fillRect(128 + dx - 2, 40, 4, 34);
   ctx.fillRect(110, 70, 36, 8);
-  ctx.font = '700 46px "Fraunces Variable", Georgia, serif';
+  ctx.font = '400 46px "Young Serif", Georgia, serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('C', 96, 136);
   ctx.fillText('C', 160, 136);
-  ctx.font = '700 26px "Fraunces Variable", Georgia, serif';
+  ctx.font = '400 26px "Young Serif", Georgia, serif';
   ctx.fillText('T', 128, 170);
   return toTex(c);
 }
@@ -209,7 +209,7 @@ export function chalkboardTexture() {
   }
   ctx.fillStyle = 'rgba(255,255,255,0.03)';
   for (let i = 0; i < 400; i++) ctx.fillRect(rand() * 1024, rand() * 512, 30 * rand(), 2);
-  const chalk = (t: string, x: number, y: number, size: number, font = 'Fraunces Variable', rot = 0, col = '#f1efe9') => {
+  const chalk = (t: string, x: number, y: number, size: number, font = 'Young Serif', rot = 0, col = '#f1efe9') => {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(rot);
@@ -224,8 +224,8 @@ export function chalkboardTexture() {
   chalk('Batidos', 110, 150, 64, 'Lobster', -0.08);
   chalk('Momos', 420, 420, 64, 'Lobster', 0.04, '#ffd89a');
   chalk('Shakes · Coffee · Sucos', 380, 70, 34);
-  chalk('CCT', 470, 250, 120, 'Fraunces Variable', 0, '#f5c97a');
-  chalk('HELLO', 860, 330, 34, 'Fraunces Variable', -0.2);
+  chalk('CCT', 470, 250, 120, 'Young Serif', 0, '#f5c97a');
+  chalk('HELLO', 860, 330, 34, 'Young Serif', -0.2);
   ctx.strokeStyle = '#f1efe9';
   ctx.globalAlpha = 0.7;
   ctx.lineWidth = 4;
@@ -280,21 +280,88 @@ export function valanceTexture() {
   return t;
 }
 
-export function posterTexture(title: string, sub: string, bg = '#d6336c') {
-  const { c, ctx } = canvas(256, 384);
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 256, 384);
-  ctx.fillStyle = '#fff';
-  ctx.font = '700 48px "Fraunces Variable", Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(title, 128, 120);
-  ctx.font = '500 26px "Inter Variable", sans-serif';
-  ctx.fillText(sub, 128, 180);
-  ctx.fillStyle = '#ffe066';
-  ctx.beginPath();
-  ctx.arc(128, 280, 60, 0, Math.PI * 2);
-  ctx.fill();
-  return toTex(c);
+/** Standee board: one of the cafe's own food photos in a cusped window */
+export function posterTexture(title: string, sub: string, photo: string) {
+  const { c, ctx } = canvas(384, 576);
+  const t = toTex(c);
+  const arch = () => {
+    ctx.beginPath(); ctx.moveTo(34, 400); ctx.lineTo(34, 170);
+    ctx.quadraticCurveTo(40, 130, 78, 124); ctx.quadraticCurveTo(84, 88, 126, 84); ctx.quadraticCurveTo(140, 54, 192, 34);
+    ctx.quadraticCurveTo(244, 54, 258, 84); ctx.quadraticCurveTo(300, 88, 306, 124); ctx.quadraticCurveTo(344, 130, 350, 170); ctx.lineTo(350, 400); ctx.closePath();
+  };
+  const draw = (im?: HTMLImageElement) => {
+    ctx.fillStyle = '#f4e7cd'; ctx.fillRect(0, 0, 384, 576);
+    ctx.strokeStyle = '#8c2f22'; ctx.lineWidth = 8; ctx.strokeRect(10, 10, 364, 556);
+    ctx.strokeStyle = '#c8962e'; ctx.lineWidth = 2; ctx.strokeRect(20, 20, 344, 536);
+    ctx.save(); arch(); ctx.clip(); ctx.fillStyle = '#0f3b2c'; ctx.fillRect(0, 0, 384, 576);
+    if (im) { const k = Math.max(316 / im.width, 366 / im.height); ctx.drawImage(im, 192 - (im.width * k) / 2, 217 - (im.height * k) / 2, im.width * k, im.height * k); }
+    ctx.restore(); arch(); ctx.lineWidth = 6; ctx.strokeStyle = '#c8962e'; ctx.stroke();
+    ctx.fillStyle = '#5a1324'; ctx.textAlign = 'center';
+    ctx.font = '400 48px Lobster, cursive'; ctx.fillText(title, 192, 474);
+    ctx.font = '600 21px "Manrope Variable", sans-serif'; ctx.fillStyle = '#7a4a2c'; ctx.fillText(sub, 192, 516);
+    t.needsUpdate = true;
+  };
+  draw();
+  const im = new Image(); im.onload = () => draw(im); im.src = photo;
+  return t;
+}
+
+/** The wall behind the front counter: glazed tiles, painted menu boards and two framed photographs */
+export function counterWallTexture() {
+  const W = 2048, H = 400, { c, ctx } = canvas(W, H), t = toTex(c);
+  ctx.fillStyle = '#efe3cb'; ctx.fillRect(0, 0, W, H);
+  for (let x = 0; x < W; x += 50) for (let y = 0; y < H; y += 25) {
+    const k = (Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
+    ctx.fillStyle = `rgba(150,96,54,${0.04 + Math.abs(k) * 0.09})`; ctx.fillRect(x + ((y / 25) % 2 ? 25 : 0) + 1, y + 1, 48, 23);
+  }
+  ctx.fillStyle = '#0f3b2c'; ctx.fillRect(0, H - 18, W, 18); ctx.fillStyle = '#c8962e'; ctx.fillRect(0, H - 22, W, 4);
+  const frame = (x: number, w: number, fill: string) => {
+    ctx.fillStyle = 'rgba(60,30,12,0.35)'; ctx.fillRect(x + 6, 24, w, 262);
+    ctx.fillStyle = fill; ctx.fillRect(x, 16, w, 262);
+    ctx.strokeStyle = '#c8962e'; ctx.lineWidth = 7; ctx.strokeRect(x + 4, 20, w - 8, 254);
+    ctx.strokeStyle = 'rgba(240,210,140,0.55)'; ctx.lineWidth = 2; ctx.strokeRect(x + 14, 30, w - 28, 234);
+  };
+  const board = (x: number, title: string, items: string[], fill: string) => {
+    frame(x, 350, fill); ctx.textAlign = 'center';
+    ctx.fillStyle = '#f2d489'; ctx.font = '400 54px Lobster, cursive'; ctx.fillText(title, x + 175, 88);
+    ctx.fillStyle = '#f6ecd6'; ctx.font = '600 27px "Manrope Variable", sans-serif';
+    items.forEach((s, i) => ctx.fillText(s, x + 175, 136 + i * 38));
+  };
+  board(330, 'Momos', ['Steamed', 'Fried', 'Kurkure', 'Paneer'], '#12402f');
+  board(710, 'Chinese', ['Honey chilli potato', 'Veg Manchurian', 'Hakka noodles', 'Chilli potato'], '#5a1324');
+  board(1090, 'Shakes', ['Cold coffee', 'Chocolate', 'Mojitos', 'Fresh juices'], '#12402f');
+  board(1470, 'Hot cups', ['Masala chai', 'Coffee', 'Hot chocolate', 'All night long'], '#5a1324');
+  for (const [x, photo] of [[40, 'shakes'], [1850, 'sandwiches']] as const) {
+    const w = x === 40 ? 260 : 170;
+    frame(x, w, '#2a1a10');
+    const im = new Image();
+    im.onload = () => {
+      const k = Math.max((w - 28) / im.width, 234 / im.height), iw = (w - 28) / k, ih = 234 / k;
+      ctx.drawImage(im, (im.width - iw) / 2, (im.height - ih) / 2, iw, ih, x + 14, 30, w - 28, 234); t.needsUpdate = true;
+    };
+    im.src = `/media/cafe/${photo}-s.webp`;
+  }
+  return t;
+}
+
+/** Shamiana: the appliqué cloth of a wedding tent, panels meeting at the ridge */
+export function shamianaTexture() {
+  const { c, ctx } = canvas(256, 512); // one pair of panels, v from the eave (0) up to the ridge (1)
+  const cols = ['#a3262b', '#f0dfba'], ink = ['#f3c65a', '#a3262b'];
+  for (let i = 0; i < 2; i++) {
+    const x = i * 128;
+    ctx.fillStyle = cols[i]; ctx.fillRect(x, 0, 128, 512);
+    ctx.fillStyle = '#1b5b47'; ctx.fillRect(x, 0, 5, 512); ctx.fillStyle = '#e0a52c'; ctx.fillRect(x + 5, 0, 3, 512);
+    ctx.fillStyle = ink[i];
+    for (const [y, r] of [[420, 34], [300, 24], [200, 17], [120, 11]] as const) {
+      for (let k = 0; k < 8; k++) { ctx.save(); ctx.translate(x + 66, y); ctx.rotate((k / 8) * Math.PI * 2); ctx.beginPath(); ctx.ellipse(0, -r * 0.62, r * 0.2, r * 0.42, 0, 0, 7); ctx.fill(); ctx.restore(); }
+      ctx.beginPath(); ctx.arc(x + 66, y, r * 0.2, 0, 7); ctx.fill();
+    }
+  }
+  ctx.fillStyle = '#1b5b47'; ctx.fillRect(0, 476, 256, 36); ctx.fillStyle = '#f3c65a';
+  for (let i = 0; i < 8; i++) { ctx.beginPath(); ctx.moveTo(i * 32, 508); ctx.lineTo(i * 32 + 16, 482); ctx.lineTo(i * 32 + 32, 508); ctx.fill(); }
+  const t = toTex(c); t.wrapS = THREE.RepeatWrapping; t.repeat.set(24, 1); t.anisotropy = 8;
+  return t;
 }
 
 export function skyTexture() {

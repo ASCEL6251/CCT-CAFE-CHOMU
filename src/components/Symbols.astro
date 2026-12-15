@@ -1,0 +1,15 @@
+---
+// Shared artwork, defined once per page: the CCT mark, Hindi lettering and the arch used to mask photos.
+import { LOGO } from '../data/logo';
+import { HINDI } from '../data/hindi';
+import { mehrab } from '../data/shapes';
+---
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="cct-script" viewBox="20 540 1214 372"><path fill-rule="evenodd" d={LOGO.script + LOGO.steam.join('')} /></symbol>
+    <symbol id="cct-mark" viewBox="20 540 1214 456"><path fill-rule="evenodd" d={LOGO.script + LOGO.word + LOGO.steam.join('')} /></symbol>
+    {Object.entries(HINDI).map(([k, o]) => <symbol id={`hi-${k}`} viewBox={`0 ${o.y} ${o.w} ${o.h}`}><path d={o.d} /></symbol>)}
+    <clipPath id="mehrab" clipPathUnits="objectBoundingBox"><path d={mehrab(1, 1, { spring: 0.4 })} /></clipPath>
+    <clipPath id="mehrab-low" clipPathUnits="objectBoundingBox"><path d={mehrab(1, 1, { spring: 0.56, cusps: 5, bulge: 0.04 })} /></clipPath>
+  </defs>
+</svg>

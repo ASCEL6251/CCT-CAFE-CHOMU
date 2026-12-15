@@ -1,0 +1,583 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 4032,
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5120,
+      "count": 891,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 1
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 17568,
+      "normalized": false,
+      "byteOffset": 8064,
+      "bufferView": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5120,
+      "count": 3557,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 2
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 24,
+      "normalized": false,
+      "byteOffset": 43200,
+      "bufferView": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5120,
+      "count": 16,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 3
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 891,
+      "max": [
+        4004,
+        32767,
+        4004
+      ],
+      "min": [
+        -4004,
+        -32767,
+        -4004
+      ],
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 4
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 891,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 5
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 3557,
+      "max": [
+        15301,
+        32767,
+        15301
+      ],
+      "min": [
+        -15301,
+        -32767,
+        -15301
+      ],
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 6
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 3557,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 7
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 16,
+      "max": [
+        13525,
+        32767,
+        13525
+      ],
+      "min": [
+        -13525,
+        -32767,
+        -13525
+      ],
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 8
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 16,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 9
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 1,
+      "byteOffset": 0,
+      "byteLength": 43248,
+      "target": 34963,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 0,
+          "byteLength": 8534,
+          "mode": "TRIANGLES",
+          "byteStride": 2,
+          "count": 21624
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 43248,
+      "byteLength": 3564,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 8536,
+          "byteLength": 1660,
+          "mode": "ATTRIBUTES",
+          "filter": "OCTAHEDRAL",
+          "byteStride": 4,
+          "count": 891
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 46812,
+      "byteLength": 14228,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 10196,
+          "byteLength": 6918,
+          "mode": "ATTRIBUTES",
+          "filter": "OCTAHEDRAL",
+          "byteStride": 4,
+          "count": 3557
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 61040,
+      "byteLength": 64,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 17116,
+          "byteLength": 49,
+          "mode": "ATTRIBUTES",
+          "filter": "OCTAHEDRAL",
+          "byteStride": 4,
+          "count": 16
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 61104,
+      "byteLength": 7128,
+      "target": 34962,
+      "byteStride": 8,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 17168,
+          "byteLength": 4027,
+          "mode": "ATTRIBUTES",
+          "byteStride": 8,
+          "count": 891
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 68232,
+      "byteLength": 3564,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 21196,
+          "byteLength": 2403,
+          "mode": "ATTRIBUTES",
+          "byteStride": 4,
+          "count": 891
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 71796,
+      "byteLength": 28456,
+      "target": 34962,
+      "byteStride": 8,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 23600,
+          "byteLength": 15686,
+          "mode": "ATTRIBUTES",
+          "byteStride": 8,
+          "count": 3557
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 100252,
+      "byteLength": 14228,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 39288,
+          "byteLength": 10560,
+          "mode": "ATTRIBUTES",
+          "byteStride": 4,
+          "count": 3557
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 114480,
+      "byteLength": 128,
+      "target": 34962,
+      "byteStride": 8,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 49848,
+          "byteLength": 105,
+          "mode": "ATTRIBUTES",
+          "byteStride": 8,
+          "count": 16
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 114608,
+      "byteLength": 64,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 49956,
+          "byteLength": 80,
+          "mode": "ATTRIBUTES",
+          "byteStride": 4,
+          "count": 16
+        }
+      }
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    },
+    {
+      "source": 4,
+      "sampler": 0
+    },
+    {
+      "source": 3,
+      "sampler": 0
+    },
+    {
+      "source": 5,
+      "sampler": 0
+    },
+    {
+      "source": 7,
+      "sampler": 0
+    },
+    {
+      "source": 6,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "vintage_oil_lamp_glass_nor_gl",
+      "mimeType":"image/webp",
+      "uri": "vintage_oil_lamp_glass_nor_gl_1k.webp"
+    },
+    {
+      "name": "vintage_oil_lamp_glass_diff-vintage_oil_lamp_glass_alpha",
+      "mimeType":"image/webp",
+      "uri": "vintage_oil_lamp_glass_diff_1k.webp"
+    },
+    {
+      "name": "vintage_oil_lamp_glass_metal-vintage_oil_lamp_glass_rough",
+      "mimeType":"image/webp",
+      "uri": "vintage_oil_lamp_glass_arm_1k.webp"
+    },
+    {
+      "name": "vintage_oil_lamp_nor_gl",
+      "mimeType":"image/webp",
+      "uri": "vintage_oil_lamp_nor_gl_1k.webp"
+    },
+    {
+      "name": "vintage_oil_lamp_diff",
+      "mimeType":"image/webp",
+      "uri": "vintage_oil_lamp_diff_1k.webp"
+    },
+    {
+      "name": "vintage_oil_lamp_metal-vintage_oil_lamp_rough",
+      "mimeType":"image/webp",
+      "uri": "vintage_oil_lamp_arm_1k.webp"
+    },
+    {
+      "name": "vintage_oil_lamp_flame_diff",
+      "mimeType":"image/webp",
+      "uri": "vintage_oil_lamp_flame_diff_1k.webp"
+    },
+    {
+      "name": "vintage_oil_lamp_flame_diff-vintage_oil_lamp_flame_alpha",
+      "mimeType":"image/webp",
+      "uri": "vintage_oil_lamp_flame_diff_1k.webp"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "vintage_oil_lamp.bin",
+      "byteLength": 50036
+    },
+    {
+      "byteLength": 114672,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "fallback": true
+        }
+      }
+    }
+  ],
+  "materials": [
+    {
+      "name": "vintage_oil_lamp_glass",
+      "alphaMode": "BLEND",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    },
+    {
+      "name": "vintage_oil_lamp",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 3
+        },
+        "metallicRoughnessTexture": {
+          "index": 5
+        }
+      },
+      "normalTexture": {
+        "index": 4
+      }
+    },
+    {
+      "name": "vintage_oil_lamp_flame",
+      "alphaMode": "BLEND",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "roughnessFactor": 0,
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 6
+        }
+      },
+      "emissiveFactor": [
+        1,
+        1,
+        1
+      ],
+      "emissiveTexture": {
+        "index": 7
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.4500000476837158
+        },
+        "KHR_materials_specular": {
+          "specularColorFactor": [
+            0,
+            0,
+            0
+          ]
+        }
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Glass.001",
+      "primitives": [
+        {
+          "attributes": {
+            "NORMAL": 1,
+            "POSITION": 6,
+            "TEXCOORD_0": 7
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    },
+    {
+      "name": "Circle.003",
+      "primitives": [
+        {
+          "attributes": {
+            "NORMAL": 3,
+            "POSITION": 8,
+            "TEXCOORD_0": 9
+          },
+          "mode": 4,
+          "material": 1,
+          "indices": 2
+        }
+      ]
+    },
+    {
+      "name": "Plane.003",
+      "primitives": [
+        {
+          "attributes": {
+            "NORMAL": 5,
+            "POSITION": 10,
+            "TEXCOORD_0": 11
+          },
+          "mode": 4,
+          "material": 2,
+          "indices": 4
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "vintage_oil_lamp_glass",
+      "translation": [
+        9.220093488693237e-8,
+        0.6139357388019562,
+        4.842877388000488e-8
+      ],
+      "scale": [
+        0.18770143389701843,
+        0.18770143389701843,
+        0.18770143389701843
+      ],
+      "mesh": 0
+    },
+    {
+      "name": "vintage_oil_lamp",
+      "translation": [
+        -2.9802322387695312e-8,
+        0.2355666367463325,
+        -2.60770320892334e-8
+      ],
+      "scale": [
+        0.2355666549750115,
+        0.2355666549750115,
+        0.2355666549750115
+      ],
+      "mesh": 1
+    },
+    {
+      "name": "vintage_oil_lamp_flame",
+      "translation": [
+        0,
+        0.49740585684776306,
+        -4.656612873077393e-10
+      ],
+      "scale": [
+        0.02966931462287903,
+        0.02966931462287903,
+        0.02966931462287903
+      ],
+      "mesh": 2
+    }
+  ],
+  "scenes": [
+    {
+      "name": "blend_export",
+      "nodes": [
+        0,
+        1,
+        2
+      ]
+    }
+  ],
+  "scene": 0,
+  "extensionsUsed": [
+    "EXT_meshopt_compression",
+    "KHR_materials_ior",
+    "KHR_materials_specular",
+    "KHR_mesh_quantization"
+  ],
+  "extensionsRequired": [
+    "EXT_meshopt_compression",
+    "KHR_mesh_quantization"
+  ]
+}

@@ -4,8 +4,8 @@
 // with simple forward kinematics (no skeletons, no downloads) and never need input.
 import * as THREE from 'three';
 
-export type Act = 'eat' | 'read' | 'talk' | 'chai' | 'type' | 'stir' | 'chop' | 'idle' | 'serve';
-export interface Look { skin: number; shirt: number; pants: number; hair: number; longHair?: boolean; apron?: number; chefCap?: boolean; sleeves?: boolean }
+export type Act = 'eat' | 'read' | 'talk' | 'chai' | 'type' | 'stir' | 'chop' | 'idle' | 'serve' | 'namaste' | 'show';
+export interface Look { skin: number; shirt: number; pants: number; hair: number; longHair?: boolean; apron?: number; chefCap?: boolean; sleeves?: boolean; tall?: number; tint?: Record<string, number> }
 export interface PersonSpec {
   x: number; y: number; z: number; yaw: number;           // root on the floor (stand) or seat top (sit)
   pose: 'sit' | 'stand' | 'walk';

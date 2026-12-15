@@ -1,0 +1,7 @@
+---
+import { PHOTOS, type PhotoName } from '../data/photos';
+interface Props { name: PhotoName; alt: string; sizes?: string; eager?: boolean; class?: string }
+const { name, alt, sizes = '100vw', eager = false, class: cls } = Astro.props;
+const p = PHOTOS[name];
+---
+<img class={cls} src={`/media/cafe/${name}.webp`} srcset={`/media/cafe/${name}-s.webp ${p.s}w, /media/cafe/${name}.webp ${p.w}w`} sizes={sizes} width={p.w} height={p.h} alt={alt} loading={eager ? 'eager' : 'lazy'} decoding="async" style={`background:${p.c}`} />

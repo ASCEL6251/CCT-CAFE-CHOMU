@@ -68,11 +68,11 @@ void main() {
   if (uFxaa > 0.5) col = fxaa(vUv, col);
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   // a little less colour: less "game", more "film"
-  col = mix(vec3(l), col, mix(0.88, 0.92, uDay));
+  col = mix(vec3(l), col, mix(0.9, 1.04, uDay));
   // split toning: inky blue shadows, champagne highlights (milder by day)
   float hi = smoothstep(0.04, 0.65, l);
   vec3 shadowTint = mix(vec3(0.93, 0.97, 1.07), vec3(0.98, 0.99, 1.02), uDay);
-  vec3 highTint = mix(vec3(1.05, 1.0, 0.91), vec3(1.03, 1.0, 0.95), uDay);
+  vec3 highTint = mix(vec3(1.05, 1.0, 0.91), vec3(1.045, 1.0, 0.925), uDay);
   col *= mix(shadowTint, highTint, hi);
   vec4 outc = sRGBTransferOETF(vec4(max(col, 0.0), 1.0));
   // gentle S-curve in display space
@@ -127,7 +127,7 @@ export class GradePass extends Pass {
   /** 0 = night look, 1 = day look */
   setDay(t: number) {
     this.uniforms.uDay.value = t;
-    this.uniforms.uVignette.value = THREE.MathUtils.lerp(0.36, 0.2, t);
+    this.uniforms.uVignette.value = THREE.MathUtils.lerp(0.36, 0.14, t);
     this.uniforms.uGrain.value = THREE.MathUtils.lerp(0.05, 0.03, t);
   }
 

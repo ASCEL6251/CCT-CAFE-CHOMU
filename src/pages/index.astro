@@ -1,5 +1,8 @@
 ---
 import Layout from '../layouts/Layout.astro';
+import Mark from '../components/Mark.astro';
+import GateLoader from '../components/GateLoader.astro';
+import Photo from '../components/Photo.astro';
 import { cafe, chapters, menu, reviews, gallery, spaces } from '../data/cafe';
 
 const segs = chapters.length - 1;
@@ -17,7 +20,7 @@ const split = (k: string) => {
 const railChapters = chapters
   .map((c, i) => (c ? { i, label: split(c.kicker).name, id: c.id } : null))
   .filter(Boolean) as { i: number; label: string; id: string }[];
-const totalChapters = String(railChapters.length - 1).padStart(2, '0');
+const totalChapters = String(railChapters.length - 2).padStart(2, '0');
 const year = new Date().getFullYear();
 const navLinks = [
   { href: '#journey', label: 'Walkthrough' },
@@ -35,62 +38,15 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
 <Layout>
   <a class="skip" href="#spaces">Skip the walkthrough</a>
 
-  <!-- ================= LOADER: line drawing of the gate, a counter, then Enter ================= -->
-  <div class="loader" id="loader">
-    <svg class="ld-art" id="ld-art" viewBox="0 0 600 420" fill="none" aria-hidden="true">
-      <!-- construction lines, drawn first and faint -->
-      <path class="g" d="M20 120H580" />
-      <path class="g" d="M170 36V392M430 36V392" />
-      <path class="g" d="M300 24V404" stroke-dasharray="7 4 1 4" />
-      <!-- a thin disc behind the gate, resting on the ground -->
-      <path d="M300 60a150 150 0 1 1 0 300a150 150 0 1 1 0-300" />
-      <!-- ground and perspective floor -->
-      <path d="M48 360H552" />
-      <path class="g" d="M183.5 360L120 420M241.8 360L210 420M300 360V420M358.2 360L390 420M416.5 360L480 420M96 378H504M58 400H542" />
-      <!-- flat cantilevered canopy and the sign box -->
-      <path d="M140 120H460V132H140Z" />
-      <path d="M256 88H344V120H256Z" />
-      <!-- pillars with a shadow reveal and a plinth -->
-      <path d="M170 132V360M200 132V360M400 132V360M430 132V360" />
-      <path d="M185 146V346M415 146V346M164 346H206M394 346H436" />
-      <!-- slatted gate -->
-      <path d="M200 172H400M200 330H400" />
-      <path d="M212 172V360M228 172V360M244 172V360M260 172V360M276 172V360M292 172V360M308 172V360M324 172V360M340 172V360M356 172V360M372 172V360M388 172V360" />
-      <!-- a line of lights under the canopy -->
-      <path class="lights" d="M204 142Q300 166 396 142" stroke-dasharray="0.1 7" />
-      <!-- dimension lines -->
-      <path class="g" d="M112 120V360M106 120H118M106 360H118M170 64H430M170 58V70M430 58V70" />
-      <text class="sign" x="300" y="110" text-anchor="middle">CCT</text>
-      <text x="40" y="414">ELEVATION · THE GATE</text>
-      <text x="560" y="414" text-anchor="end">27.1919° N · 75.7154° E</text>
-    </svg>
-    <p class="ld-count" id="ld-count" aria-hidden="true">000</p>
-    <div class="ld-brand">
-      <p class="ld-mark">CCT</p>
-      <p class="ld-sub">Family Restro &amp; Cafe · Chomu</p>
-    </div>
-    <button class="ld-enter" id="ld-enter" type="button" aria-label="Enter the walkthrough" disabled>
-      <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="59" /></svg>
-      <span>Enter</span>
-    </button>
-    <p class="ld-note" id="ld-note">Preparing the garden</p>
-    <div class="ld-line"><i id="loader-bar"></i></div>
-  </div>
+  <GateLoader />
 
-  <!-- Day / night transition -->
-  <div class="daynight" id="daynight" aria-hidden="true">
-    <div class="wm-wrap">
-      <p class="dn-mark">CCT</p>
-      <p class="dn-label"><span id="dn-word">Day</span></p>
-      <p class="dn-sub" id="dn-sub">Switching on the sun over Chomu</p>
-    </div>
-    <div class="hairline"><i id="dn-bar"></i></div>
-  </div>
+  <!-- said once after a day/night change -->
+  <p class="dn-toast" id="dn-toast" role="status" aria-live="polite"></p>
 
   <!-- ================= NAV ================= -->
   <header class="nav" id="nav">
     <a href="#top" class="brand" aria-label="CCT, back to top">
-      <span class="brand-mark">CCT</span>
+      <span class="brand-mark"><Mark word /></span>
       <span class="brand-sub">Family Restro<br />&amp; Cafe</span>
     </a>
     <nav aria-label="Primary" class="nav-links">
@@ -135,7 +91,7 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
   <main id="top">
     <!-- ================= 3D SCROLL WALKTHROUGH (hero) ================= -->
     <section id="journey" class="journey" style={`--segs:${segs}`} aria-label="Virtual walkthrough of the cafe">
-      <div class="stage" id="stage">
+      <div class="stage" id="stage" data-ch="0">
         <canvas id="scene" aria-hidden="true"></canvas>
         <div class="stage-shade" aria-hidden="true"></div>
         <div class="pins" id="pins"></div>
@@ -147,7 +103,7 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
               <article class={`chapter side-${c.side} ${c.id === 'hero' ? 'is-hero' : ''} ${c.id === 'finale' ? 'is-finale' : ''}`} data-i={i} data-n={c.id === 'hero' ? '00' : k.n === '00' ? totalChapters : k.n} aria-hidden={i === 0 ? 'false' : 'true'}>
                 {c.id === 'hero' ? (
                   <>
-                    <p class="ch-label"><span>CCT</span>Chomu · Rajasthan<i></i></p>
+                    <p class="ch-label">Chomu, Rajasthan</p>
                     <h1 class="hero-title">A garden cafe<br /><em>that never sleeps</em></h1>
                     <a class="know-more" href="#film"><span class="km-ring" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9.5 7.5l7 4.5-7 4.5z" /></svg></span>Watch the real walk</a>
                     <div class="hero-foot">
@@ -157,7 +113,7 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
                   </>
                 ) : (
                   <>
-                    <p class="ch-label"><span>{k.n === '00' ? 'Fin' : roman(Number(k.n))}</span>{k.name}<i></i></p>
+                    <p class="ch-label">{k.name}</p>
                     <h2 class="title">{c.title}</h2>
                     <p class="body" data-words>{c.body}</p>
                     {c.facts && <ul class="facts">{c.facts.map((f) => <li>{f}</li>)}</ul>}
@@ -173,10 +129,10 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
             );
           })}
         </div>
-        <!-- big chapter numeral, top right (reference style) -->
+        <!-- which stop this is -->
         <div class="hud-num" aria-hidden="true">
           <span class="hn-roll"><b id="hud-n">00</b></span>
-          <small>/ {totalChapters}</small>
+          <small>of {totalChapters}</small>
         </div>
         <nav class="rail" aria-label="Walkthrough chapters">
           <div class="rail-track"><i id="rail-fill"></i></div>
@@ -195,7 +151,7 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
     <!-- ================= INTRO STATEMENT ================= -->
     <section class="intro" aria-label="About CCT">
       <div class="wrap intro-grid">
-        <p class="eyebrow"><span>I</span>About</p>
+        <p class="eyebrow">About</p>
         <p class="intro-text" data-scrub-words>{intro}</p>
         <div class="intro-meta">
           <div><span class="num">{cafe.rating}</span><span>Google rating from {cafe.reviews} reviews</span></div>
@@ -209,7 +165,7 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
     <section id="spaces" class="spaces">
       <div class="wrap spaces-grid">
         <aside class="spaces-index">
-          <p class="eyebrow"><span>II</span>The spaces</p>
+          <p class="eyebrow">The spaces</p>
           <h2 class="display">Six places<br /><em>to pull up a chair</em></h2>
           <ol class="spaces-list" id="spaces-list">
             {spaces.map((s, i) => (
@@ -220,7 +176,7 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
         <div class="spaces-media">
           {spaces.map((s, i) => (
             <figure class="space" data-i={i}>
-              <div class="space-img"><img src={s.img} alt={s.alt} loading="lazy" decoding="async" /></div>
+              <div class="space-img"><Photo name={s.photo} alt={s.alt} sizes="(max-width: 900px) 92vw, 55vw" /></div>
               <figcaption>
                 <span class="space-n">{s.n}</span>
                 <h3>{s.name}</h3>
@@ -236,7 +192,7 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
     <section id="menu" class="menu">
       <div class="wrap">
         <header class="menu-head">
-          <p class="eyebrow"><span>III</span>The menu</p>
+          <p class="eyebrow">The menu</p>
           <h2 class="display">Comfort food,<br /><em>at any hour</em></h2>
           <p class="menu-lede">Our guests' favourites, from momos to midnight shakes. The full menu and today's prices are at the counter, or a message away on WhatsApp.</p>
         </header>
@@ -270,7 +226,7 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
           <source src="/media/walkthrough.mp4" type="video/mp4" />
         </video>
         <div class="film-cap">
-          <p class="eyebrow"><span>IV</span>Not a render</p>
+          <p class="eyebrow">Not a render</p>
           <p class="film-title">The same walk, filmed <em>one ordinary night.</em></p>
           <span class="film-note">Real footage · 10× speed</span>
         </div>
@@ -281,15 +237,15 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
     <section id="gallery" class="gallery">
       <div class="gallery-pin">
         <header class="wrap gallery-head">
-          <p class="eyebrow"><span>V</span>Gallery</p>
+          <p class="eyebrow">Gallery</p>
           <h2 class="display">Around <em>the garden</em></h2>
           <p class="gallery-count"><span id="g-count">01</span> / {String(gallery.length).padStart(2, '0')}</p>
         </header>
         <div class="gallery-track" id="gallery-track">
           {gallery.map((g, i) => (
-            <figure class={`g-item ${g.src.includes('umbrella') ? 'tall' : i % 3 === 1 ? 'wide' : ''}`}>
-              <button type="button" class="g-open" data-src={g.src} data-label={g.label} aria-label={`Open photo: ${g.label}`}>
-                <img src={g.src} alt={g.alt} loading="lazy" decoding="async" />
+            <figure class={`g-item ${g.shape ?? ''}`}>
+              <button type="button" class="g-open" data-src={`/media/cafe/${g.photo}.webp`} data-label={g.label} aria-label={`Open photo: ${g.label}`}>
+                <Photo name={g.photo} alt={g.alt} sizes={g.shape === 'wide' ? '(max-width: 760px) 84vw, 42vw' : '(max-width: 760px) 70vw, 28vw'} />
               </button>
               <figcaption><span>{String(i + 1).padStart(2, '0')}</span>{g.label}</figcaption>
             </figure>
@@ -302,7 +258,7 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
     <section class="reviews" aria-label="Guest reviews">
       <div class="wrap reviews-grid">
         <div class="score">
-          <p class="eyebrow"><span>VI</span>Guests say</p>
+          <p class="eyebrow">Guests say</p>
           <p class="score-num">{cafe.rating}</p>
           <p class="score-stars" aria-hidden="true"><i style={`--r:${cafe.rating / 5}`}></i></p>
           <p class="score-sub">Out of five, from {cafe.reviews} reviews on Google</p>
@@ -335,7 +291,7 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
     <section id="franchise" class="franchise">
       <div class="wrap fr-grid">
         <div class="fr-copy">
-          <p class="eyebrow"><span>VII</span>Franchise</p>
+          <p class="eyebrow">Franchise</p>
           <h2 class="display">Bring the garden<br /><em>to your city</em></h2>
           <p class="fr-lede">CCT is a format you can repeat: a lit gateway, a garden walk, family dining and a rooftop deck, all under one name people already photograph. We're looking for partners to open the next one.</p>
           <ol class="fr-steps" id="fr-steps">
@@ -369,7 +325,7 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
     <section id="visit" class="visit">
       <div class="wrap visit-grid">
         <div class="visit-copy">
-          <p class="eyebrow"><span>VIII</span>Visit</p>
+          <p class="eyebrow">Visit</p>
           <h2 class="display">Follow the<br /><em>glowing gate</em></h2>
           <address class="addr">{cafe.address}</address>
           <dl class="visit-list">
@@ -421,13 +377,14 @@ const marquee = ['Open all night', 'Momos', 'Masala chai', 'The rooftop deck', '
         <h4>Elsewhere</h4>
         <ul>
           <li><a href={cafe.mapsUrl} target="_blank" rel="noopener">Google Maps ↗</a></li>
+          <li><a href={cafe.instagram} target="_blank" rel="noopener">Instagram ↗</a></li>
           <li><a href={cafe.whatsapp} target="_blank" rel="noopener">WhatsApp ↗</a></li>
           <li><a href="#franchise">Franchise enquiries</a></li>
         </ul>
       </div>
     </div>
     <div class="footer-sign" aria-hidden="true">
-      <span class="f-cct" id="f-cct"><b>C</b><b>C</b><b>T</b></span>
+      <span class="f-cct" id="f-cct"><Mark word /></span>
     </div>
     <div class="wrap footer-base">
       <p>© {year} {cafe.name}, Chomu</p>

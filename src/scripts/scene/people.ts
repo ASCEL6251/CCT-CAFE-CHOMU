@@ -1,6 +1,6 @@
-// Realistic people built from three.js's own rigged characters:
-//   Michelle.glb       (woman, Mixamo rig)
-//   readyplayer.me.glb (man, separate outfit/skin/beard materials, so every man can look different)
+// The people of CCT: a man in kurta, Nehru jacket and safa, and a woman in ghagra, choli and
+// odhni. Both are tailored offline onto rigged skeletons (scripts/characters/bake.ts) and ship
+// as two small files; garments named stand_* / sit_* are switched by pose.
 // Poses are "aimed": each limb bone is rotated so it points in a direction given in the
 // character's own space (thigh forward, shin down, forearm to the mouth...). That works on
 // any rig regardless of how its bones were authored, so sitting, eating, reading, chai,
@@ -11,14 +11,12 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { PersonSpec, Act } from './crowd';
 
-const BASE = '/3d-v2/people';
-const TOPS = [0x2e5a88, 0xb23a48, 0xe9e2d0, 0x3f6b4a, 0xd98a2b, 0x6b4c9a, 0x22324a, 0xc9b28a, 0x8c2f39, 0x4f8fa8, 0xd8c3a5, 0x556b2f, 0x9a6b4a, 0x2b2b2b];
-const BOTTOMS = [0x1f2633, 0x3b3f4a, 0x5a4632, 0x2c3e50, 0x6b6257, 0x24324a, 0x8a7a62, 0x1b1b1b];
-const SKIN = [0.62, 0.7, 0.78, 0.85, 0.92];
-const NAMES = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot'] as const;
+const BASE = '/3d-v3/people';
+const NAMES = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm', 'RightHand', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot', 'LeftHandMiddle1', 'RightHandMiddle1'] as const;
 type BoneName = (typeof NAMES)[number];
 
 interface Rig {
+  skirt?: THREE.Mesh; skirtQ?: THREE.Quaternion;
   root: THREE.Object3D; bones: Partial<Record<BoneName, THREE.Bone>>; bind: Map<THREE.Bone, THREE.Quaternion>;
   hipY: number; shin: number; spec: PersonSpec; phase: number; act: Act; speed: number;
   props: { tray?: THREE.Object3D; book?: THREE.Object3D; cup?: THREE.Object3D };
@@ -30,7 +28,7 @@ type Models = { woman: GLTF; man: GLTF };
 export async function loadPeopleModels(): Promise<Models> {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder); // characters ship meshopt-compressed
-  const [woman, man] = await Promise.all(['Michelle.glb', 'readyplayer.me.glb'].map((f) => loader.loadAsync(`${BASE}/${f}`)));
+  const [woman, man] = await Promise.all(['woman.glb', 'man.glb'].map((f) => loader.loadAsync(`${BASE}/${f}`)));
   return { woman, man };
 }
 
@@ -50,53 +48,44 @@ export function createPeople(parent: THREE.Object3D, specs: PersonSpec[], models
   const rigs: Rig[] = [];
   const list = specs;
   for (const spec of list) {
-    const staff = spec.look?.apron !== undefined || !!spec.look?.chefCap;
-    const coin = rnd();
-    const isMan = spec.model ? spec.model === 'man' : staff ? coin < 0.75 : coin < 0.55;
+    const isMan = spec.model ? spec.model === 'man' : rnd() < 0.55;
     const root = SkeletonUtils.clone((isMan ? man : woman).scene);
 
-    // ----- size from the skeleton (head bone ~91% of standing height) -----
+    // ----- files are in metres; every person differs a little in height -----
     root.updateMatrixWorld(true);
     const bones: Rig['bones'] = {};
+    let skirt: THREE.Mesh | undefined;
     root.traverse((n) => {
       if (!(n as THREE.Bone).isBone) return;
       const k = n.name.replace(/^mixamorig:?/, '') as BoneName;
       if ((NAMES as readonly string[]).includes(k)) bones[k] = n as THREE.Bone;
     });
-    const headY = bones.Head ? bones.Head.getWorldPosition(new THREE.Vector3()).y : 1.6;
-    const target = (isMan ? 1.74 : 1.62) * (0.95 + rnd() * 0.1);
-    root.scale.multiplyScalar((target * 0.91) / Math.max(0.01, headY));
+    const target = isMan ? 1.76 : 1.62;
+    root.scale.multiplyScalar(spec.look?.tall ?? 0.98 + rnd() * 0.04);
     root.updateMatrixWorld(true);
     const hipY = bones.Hips ? bones.Hips.getWorldPosition(new THREE.Vector3()).y : target * 0.53;
     const shin = bones.LeftLeg && bones.LeftFoot ? bones.LeftLeg.getWorldPosition(new THREE.Vector3()).distanceTo(bones.LeftFoot.getWorldPosition(new THREE.Vector3())) : target * 0.25;
 
-    // ----- unique look -----
-    const skinK = pick(SKIN);
-    const top = spec.look?.shirt ?? (staff ? 0xf2efe8 : pick(TOPS));
-    const bottom = spec.look?.pants ?? (staff ? 0x1d1d1f : pick(BOTTOMS));
+    const bind = new Map<THREE.Bone, THREE.Quaternion>();
+    Object.values(bones).forEach((b) => b && bind.set(b, b.quaternion.clone()));
+
+    // ----- look: which garments this pose wears, and the dye of the cloth -----
+    const sit = spec.pose === 'sit', tint = spec.look?.tint;
     root.traverse((n) => {
       const m = n as THREE.Mesh;
       if (!m.isMesh) return;
+      const piece = `${m.parent?.name ?? ''} ${m.name}`; // compression moves the name onto a parent node
+      if (sit ? /\bstand_/.test(piece) : /\bsit_/.test(piece)) { m.visible = false; return; }
       m.castShadow = true;
       m.receiveShadow = true;
       m.frustumCulled = false;
-      const mat = (m.material as THREE.MeshStandardMaterial).clone();
-      const nm = mat.name;
-      if (/Outfit_Top/.test(nm)) mat.color.setHex(top);
-      else if (/Outfit_Bottom/.test(nm)) mat.color.setHex(bottom);
-      else if (/Footwear/.test(nm)) mat.color.setHex(pick([0x2a2522, 0x4a3426, 0x1b1b1b, 0x6b5a4a]));
-      else if (/Skin|Body/.test(nm)) mat.color.setRGB(skinK, skinK * 0.9, skinK * 0.82);
-      else if (/Beard|Headwear/.test(nm)) { mat.color.setHex(pick([0x1a1410, 0x2a1d14, 0x0f0d0c])); if (/Beard/.test(nm) && rnd() < 0.45) m.visible = false; }
-      else if (/Ch03_Body/.test(nm)) mat.color.setRGB(0.62 + rnd() * 0.16, 0.58 + rnd() * 0.14, 0.55 + rnd() * 0.16); // keeps light clothes from blooming
-      mat.envMapIntensity = 0.35;
-      if ('emissive' in mat) mat.emissive.setRGB(0, 0, 0);
-      mat.roughness = Math.max(mat.roughness ?? 0.8, 0.7);
-      m.material = mat;
+      const mat = m.material as THREE.MeshStandardMaterial;
+      mat.envMapIntensity = mat.metalness > 0.5 ? 1 : 0.45;
+      const dye = tint?.[mat.name];
+      if (dye !== undefined) { const c = mat.clone(); c.color.setHex(dye); m.material = c; }
+      if (mat.name === 'ghagra' && !sit) skirt = m;
     });
     parent.add(root);
-
-    const bind = new Map<THREE.Bone, THREE.Quaternion>();
-    Object.values(bones).forEach((b) => b && bind.set(b, b.quaternion.clone()));
 
     // ----- held props -----
     const props: Rig['props'] = {};
@@ -117,7 +106,7 @@ export function createPeople(parent: THREE.Object3D, specs: PersonSpec[], models
     const walk = spec.pose === 'walk' && spec.path && spec.path.length > 1
       ? { seg: Math.floor(rnd() * (spec.path.length - 1)), dir: 1, t: rnd(), wait: rnd() * 2, yaw: spec.yaw }
       : undefined;
-    rigs.push({ root, bones, bind, hipY, shin, spec, phase: rnd() * 50, act: spec.act, speed: 0.85 + rnd() * 0.3, props, walk });
+    rigs.push({ skirt, root, bones, bind, hipY, shin, spec, phase: rnd() * 50, act: spec.act, speed: 0.85 + rnd() * 0.3, props, walk });
   }
 
   // ---------- posing helpers ----------
@@ -149,6 +138,23 @@ export function createPeople(parent: THREE.Object3D, specs: PersonSpec[], models
     b.updateMatrixWorld(true);
   };
   const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  /** two-bone reach: put the wrist at `to` (character space, metres from the root), elbow swung towards `pole` */
+  const sh = new THREE.Vector3(), el = new THREE.Vector3(), hd = new THREE.Vector3(), tg = new THREE.Vector3(), inv = new THREE.Quaternion();
+  const reach = (r: Rig, side: 1 | -1, to: THREE.Vector3, pole: THREE.Vector3) => {
+    const L = side > 0 ? 'Left' : 'Right', A = r.bones[`${L}Arm`], F = r.bones[`${L}ForeArm`], H = r.bones[`${L}Hand`];
+    if (!A || !F || !H) return;
+    A.getWorldPosition(sh); F.getWorldPosition(el); H.getWorldPosition(hd);
+    const a = sh.distanceTo(el), b = el.distanceTo(hd);
+    inv.copy(r.root.quaternion).invert();
+    sh.sub(r.root.position).applyQuaternion(inv);
+    const d = tg.copy(to).sub(sh), len = Math.min(d.length(), (a + b) * 0.995);
+    d.normalize();
+    const along = (a * a - b * b + len * len) / (2 * len), up = Math.sqrt(Math.max(0, a * a - along * along));
+    const p = pole.clone().addScaledVector(d, -pole.dot(d)).normalize();
+    const e = d.clone().multiplyScalar(along).addScaledVector(p, up);
+    aim(r, A, F, e);
+    aim(r, F, H, d.clone().multiplyScalar(len).sub(e));
+  };
   const X = V(1, 0, 0), Y = V(0, 1, 0);
   const mix = (a: THREE.Vector3, b: THREE.Vector3, k: number) => a.clone().lerp(b, k);
   const cullSphere = new THREE.Sphere(new THREE.Vector3(), 1.4);
@@ -296,6 +302,29 @@ export function createPeople(parent: THREE.Object3D, specs: PersonSpec[], models
             arm(-1, V(0.12, -0.75, 0.55), V(-0.1, -0.5 + k * 0.6, 1));
             arm(1, V(0.15, -0.8, 0.5), V(-0.3, -0.35, 1));
             turn(r, B.Spine1, X, 0.12); turn(r, B.Head, X, 0.35);
+            break;
+          }
+          case 'namaste': {
+            // palms together at the chest, a small bow every few seconds
+            const k = Math.pow(Math.max(0, Math.sin(t * 0.55)), 6);
+            turn(r, B.Spine1, X, 0.02 + k * 0.12);
+            B.Spine2?.getWorldPosition(va);
+            const cy = va.y - r.root.position.y - 0.085, fz = (fwd.dot(va.sub(r.root.position))) + 0.2;
+            for (const sd of [-1, 1] as const) {
+              reach(r, sd, V(sd * 0.03, cy, fz), V(sd * 1, -0.75, -0.15));
+              aim(r, sd > 0 ? B.LeftHand : B.RightHand, sd > 0 ? B.LeftHandMiddle1 : B.RightHandMiddle1, V(sd * -0.06, 1, 0.22));
+            }
+            turn(r, B.Head, X, 0.04 + k * 0.24);
+            turn(r, B.Head, Y, Math.sin(t * 0.22) * 0.12 * (1 - k));
+            break;
+          }
+          case 'show': {
+            // drawing a customer's eye to the cloth: one hand offers, the other rests
+            const g = 0.5 + 0.5 * Math.sin(t * 0.7);
+            arm(-1, V(0.42, -0.78, 0.4), V(0.5 + g * 0.25, 0.12 + g * 0.16, 0.82));
+            arm(1, V(0.16, -0.95, 0.14), V(-0.42, -0.1, 0.9));
+            turn(r, B.Head, Y, -0.16 - g * 0.16); turn(r, B.Head, X, 0.05);
+            turn(r, B.Spine1, Y, -0.05 * g);
             break;
           }
           case 'serve':

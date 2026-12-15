@@ -1,0 +1,7 @@
+---
+import { HINDI, type HindiWord } from '../data/hindi';
+interface Props { word: HindiWord; text: string; class?: string }
+const { word, text, class: cls = '' } = Astro.props;
+const o = HINDI[word];
+---
+<svg class={`hindi ${cls}`} viewBox={`0 0 ${o.w} ${o.h}`} fill="currentColor" role="img" aria-label={text} lang="hi"><use href={`#hi-${word}`} width={o.w} height={o.h} /></svg>
